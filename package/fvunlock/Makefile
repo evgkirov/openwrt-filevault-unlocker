@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=fvunlock
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=AGPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE
 
@@ -21,15 +21,19 @@ define Package/fvunlock
   # the global PKGARCH to the target's arch, and the apk would not be
   # architecture-independent.
   PKGARCH:=all
-  DEPENDS:=+openssh-client +sshpass
+  # openssh-client carries ssh and scp only: ssh-keyscan comes with
+  # openssh-client-utils, and OpenSSH's ssh-keygen (the one that reads a
+  # fingerprint from a key line, unlike Dropbear's) with openssh-keygen.
+  # Without them fvunlock setup finds no host key and no fingerprint.
+  DEPENDS:=+openssh-client +openssh-keygen +openssh-client-utils +sshpass
 endef
 
 define Package/fvunlock/description
   A daemon that watches for a FileVault-encrypted Mac at its pre-boot
   SSH prompt and answers it with the unlock password, with the Mac's host
   key pinned. It sends the password only when the Mac advertises that it
-  is waiting for one, and never anywhere else. BusyBox ash, openssh-client
-  and sshpass are all it needs.
+  is waiting for one, and never anywhere else. BusyBox ash, OpenSSH's
+  client, ssh-keyscan and ssh-keygen, and sshpass are all it needs.
 endef
 
 define Build/Prepare
