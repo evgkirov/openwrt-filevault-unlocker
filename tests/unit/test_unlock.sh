@@ -4,6 +4,7 @@ load_module probe
 load_module unlock
 
 echo "-- classify_attempt_output"
+test_begin
 # t_attempt TEXT RESULT KEY_FAILED NAME: TEXT classifies as RESULT; the
 # outcome is in ATTEMPT_OUTCOME as well as on stdout, and
 # ATTEMPT_KEY_FAILED is 1 only for a host key failure.
@@ -26,6 +27,12 @@ t_attempt "(unlockuser@192.168.1.10) Password: " INCONCLUSIVE "" \
 	"a prompt with nothing after it is INCONCLUSIVE"
 t_attempt "$(printf '(unlockuser@192.168.1.10) Password: \nTerminated')" INCONCLUSIVE "" \
 	"a prompt ended by the timeout is INCONCLUSIVE"
+t_attempt "$(printf 'SSHPASS: searching for prompt\nSSHPASS: read: (unlockuser@192.168.1.10) Password: \nSSHPASS: detected prompt. Sending password.\nSSHPASS: read: \n\nTerminated')" \
+	INCONCLUSIVE "" "sshpass's own record of the prompt makes an attempt INCONCLUSIVE"
+t_attempt "SSHPASS: searching for prompt\nssh: connect to host 192.168.1.10 port 22: Connection refused" \
+	NOT_SENT "" "no prompt record from sshpass means nothing was sent"
+t_attempt "$(printf 'SSHPASS: detected prompt. Sending password.\n\nTerminated')" \
+	INCONCLUSIVE "" "sshpass's confirmation alone marks the password as sent"
 t_attempt "ssh: connect to host 192.168.1.10 port 22: Connection refused" NOT_SENT "" \
 	"no prompt means the password was not sent"
 t_attempt "unlockuser@192.168.1.10: Permission denied (keyboard-interactive)." NOT_SENT "" \
@@ -200,6 +207,7 @@ assert_contains "$args" "unlockuser@192.168.1.10" "unlock_run attempts the confi
 assert_contains "$args" "PreferredAuthentications=keyboard-interactive" \
 	"unlock_run forces keyboard-interactive"
 assert_contains "$args" "StrictHostKeyChecking=yes" "unlock_run checks the pinned host key"
+assert_contains "$args" "-v " "unlock_run runs sshpass verbose, so the password it sends leaves a trace"
 FAKE_SSH_OUT="$(printf '(unlockuser@192.168.1.10) Password: Permission denied, please try again.\nunlockuser@192.168.1.10: Permission denied (keyboard-interactive).')"
 export FAKE_SSH_OUT
 unlock_run > "$WORK/t/out" 2> /dev/null

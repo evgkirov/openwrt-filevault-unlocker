@@ -5,6 +5,19 @@
 # that). The password is read by sshpass -f from password_file and goes
 # nowhere else: not into a variable, not onto a command line, not to disk.
 
+# shows_password_sent TEXT: 0 when TEXT shows that sshpass was asked for
+# the password and gave it. sshpass does not forward the output it matched
+# the prompt in, so without its verbose mode an attempt that ends in a
+# close, a reset or a hang leaves no prompt in the output at all: only
+# sshpass's own record then tells "sent, no answer" from "never asked".
+# With -v it prints the prompt it read and a line when it sends.
+shows_password_sent() {
+	case "$1" in
+	*"($user@$host) Password:"* | *'detected prompt. Sending password.'*) return 0 ;;
+	esac
+	return 1
+}
+
 # classify_attempt_output TEXT: TEXT is the combined output of one attempt.
 # The outcome is printed and left in ATTEMPT_OUTCOME; ATTEMPT_KEY_FAILED is
 # 1 when the host key, not the password, ended the attempt.
@@ -14,7 +27,7 @@
 #   INCONCLUSIVE  the password was asked for, then nothing conclusive:
 #                 the connection closed, was reset, or hung until the
 #                 timeout
-#   NOT_SENT      no password prompt was seen, so nothing was sent
+#   NOT_SENT      sshpass was never asked for the password
 classify_attempt_output() {
 	ATTEMPT_KEY_FAILED=
 	ATTEMPT_OUTCOME=NOT_SENT
@@ -27,7 +40,7 @@ classify_attempt_output() {
 	esac
 	if shows_hostkey_failure "$1"; then
 		ATTEMPT_KEY_FAILED=1
-	elif case "$1" in *"($user@$host) Password:"*) true ;; *) false ;; esac; then
+	elif shows_password_sent "$1"; then
 		case "$1" in
 		*'Permission denied'*) ATTEMPT_OUTCOME=REFUSED ;;
 		*) ATTEMPT_OUTCOME=INCONCLUSIVE ;;
@@ -41,12 +54,13 @@ classify_attempt_output() {
 # is printed as well.
 #
 # sshpass answers the one keyboard-interactive prompt from the password
-# file; -N guarantees no session is ever requested; the pinned ed25519 key
-# and strict checking make sure the password can only reach the Mac.
+# file; -v makes it say when it did (shows_password_sent); -N guarantees no
+# session is ever requested; the pinned ed25519 key and strict checking
+# make sure the password can only reach the Mac.
 unlock_run() {
 	local unlock_timeout
 	unlock_timeout=$(get_num unlock_timeout 60)
-	ATTEMPT_OUT=$(run_with_timeout "$unlock_timeout" sshpass -f "$password_file" ssh -F /dev/null -N \
+	ATTEMPT_OUT=$(run_with_timeout "$unlock_timeout" sshpass -v -f "$password_file" ssh -F /dev/null -N \
 		-o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$hostkey_file" \
 		-o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 \
 		-o PreferredAuthentications=keyboard-interactive -o PubkeyAuthentication=no \
