@@ -438,7 +438,11 @@ if [ "${1:-}" = down ]; then
 	exit 0
 fi
 
-mkdir -p "$RUNTIME"
+# The directory the router's /etc/fvunlock is bound to is made here, as
+# this user: left to Docker, a Linux daemon makes it root's and the
+# scenarios could not write into it (a macOS daemon makes it the user's,
+# which is why the suite passes there).
+mkdir -p "$RUNTIME" "$ETC"
 prepare
 
 [ $# -gt 0 ] || set -- $SCENARIOS
