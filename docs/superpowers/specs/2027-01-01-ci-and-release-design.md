@@ -1,9 +1,9 @@
 # CI and releases for fvunlock — design
 
 Date: 2027-01-01
-Status: proposed, awaiting approval
-Scope: a small change — three workflows, two scripts, one skill, a README
-paragraph
+Status: approved
+Scope: a small change — three workflows, three scripts over a shared
+library, one skill, a README paragraph
 
 ## Intent
 
@@ -152,11 +152,13 @@ that name the current version up to date; historical mentions stay.
   trigger, so a branch is not tested twice.
 - The fourth bump option, `-r only`, and the rules of the recommendation.
 - A `.sha256` beside the apk; the release title is the tag.
-- Two scripts in `scripts/`, shared by the workflow and the skill, with
-  unit tests: `next-version.sh` (patch | minor | major | r → prints the
-  new `<version>-r<release>`) and `check-release-tag.sh TAG`. Both take
-  the Makefile to read as an argument, so the tests can feed them a
-  fixture.
+- Three scripts in `scripts/`, shared by the workflow and the skill, over
+  a `release-lib.sh` that reads the Makefile's version, all with unit
+  tests: `next-version.sh` (patch | minor | major | r → prints the new
+  `<version>-r<release>`), `check-release-tag.sh TAG` (the tag must equal
+  `v<PKG_VERSION>-r<PKG_RELEASE>`) and `release-notes.sh TAG` (prints the
+  CHANGELOG's section for the tag). Each takes the file it reads as an
+  argument, so the tests can feed it a fixture.
 - The skill's ID is `release`; its description names the Russian phrase
   too («выпусти релиз»), so OpenCode advertises it for either language.
 
