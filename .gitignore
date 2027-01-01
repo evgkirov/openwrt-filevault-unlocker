@@ -3,3 +3,4 @@
 tests/.runtime/
 *.apk
 *.ipk
+__pycache__/
