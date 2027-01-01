@@ -76,11 +76,14 @@ class State:
     """The current mode and the counters; every change happens under the lock."""
 
     def __init__(self):
-        self.lock = threading.Lock()
+        # A Condition: the control API waits on it until the SSH port
+        # matches the mode it just set.
+        self.lock = threading.Condition()
         self.mode = "booted"
         self.generation = 0
         self.booting = False
         self.passwords = {}
+        self.port_open = False
 
     def set_mode(self, mode):
         with self.lock:
@@ -99,6 +102,24 @@ class State:
     def listening(self):
         with self.lock:
             return self.mode != "closed" and not self.booting
+
+    # Whether the SSH port is bound right now. The control API waits for
+    # it before answering a mode switch, so "the mode is set" and "the
+    # port is up" cannot come apart for a caller that connects at once.
+    def set_port_open(self, value):
+        with self.lock:
+            self.port_open = value
+            self.lock.notify_all()
+
+    def wait_port_open(self, timeout=5):
+        deadline = time.monotonic() + timeout
+        with self.lock:
+            while not self.port_open:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self.lock.wait(remaining)
+            return True
 
     def count(self, password, user):
         """Count a received password under the mode it arrived in."""
@@ -251,12 +272,14 @@ def listen_loop():
     boot pause after an unlock take the port away."""
     while True:
         if not STATE.listening():
+            STATE.set_port_open(False)
             time.sleep(0.1)
             continue
         server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         server.bind(("0.0.0.0", 22))
         server.listen(8)
+        STATE.set_port_open(True)
         server.settimeout(0.2)
         try:
             while STATE.listening():
@@ -267,6 +290,7 @@ def listen_loop():
                 threading.Thread(target=handle, args=(sock,), daemon=True).start()
         finally:
             server.close()
+            STATE.set_port_open(False)
 
 
 class Control(BaseHTTPRequestHandler):
@@ -297,6 +321,10 @@ class Control(BaseHTTPRequestHandler):
                 return
             STATE.set_mode(mode)
             log("mode %s" % mode)
+            # Answer only once the port matches the mode: into a listening
+            # mode, the SSH socket must be there for whoever connects next.
+            if STATE.listening():
+                STATE.wait_port_open()
             self.reply(200, {"mode": mode})
         else:
             self.reply(404, {"error": "unknown path"})
