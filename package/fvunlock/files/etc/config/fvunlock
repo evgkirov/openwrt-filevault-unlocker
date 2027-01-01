@@ -1,0 +1,36 @@
+# /etc/config/fvunlock - as the package ships it. fvunlock setup fills in
+# host, user, the password file and the host key; the by-hand alternative
+# is in README.md. Every option may also be missing: the code falls back
+# to the same defaults, except that a missing enabled means 0.
+
+config fvunlock 'main'
+	# The daemon runs only when this is 1. The service itself is off
+	# until it is enabled: fvunlock setup, or /etc/init.d/fvunlock enable.
+	option enabled '1'
+	# The Mac's address (IP or host name); keep it stable with a DHCP
+	# reservation on this router.
+	option host ''
+	# The FileVault-enabled unlock account on the Mac.
+	option user ''
+	# The unlock account's password, one line; only sshpass -f reads it.
+	option password_file '/etc/fvunlock/password'
+	# The pinned Mac host key (known_hosts format, ed25519 only).
+	option hostkey_file '/etc/fvunlock/known_hosts'
+	# Seconds between probes while DOWN, BOOTING, LOCKED, POST_UNLOCK_WAIT.
+	option poll_interval '10'
+	# Seconds between probes while UP, UNKNOWN, FAILED.
+	option heartbeat '60'
+	# Explicit refusals in a row before FAILED.
+	option max_attempts '3'
+	# Inconclusive attempts in a row before FAILED.
+	option max_inconclusive '3'
+	# Seconds before the first retry; doubles after each refusal, cap 900.
+	option retry_backoff '30'
+	# One attempt takes at most this many seconds.
+	option unlock_timeout '60'
+	# Seconds of quiet after UNLOCKED before probing the booting Mac again.
+	option post_unlock_wait '120'
+	# Seconds from the unlock to the first UP; past that, boot_timeout.
+	option boot_timeout '300'
+	# 1 logs the probe and attempt output, with the password masked.
+	option debug '0'
