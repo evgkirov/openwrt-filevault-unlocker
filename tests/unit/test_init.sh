@@ -31,6 +31,11 @@ assert_contains "$PROCD_CALLS" "command /bin/sh /usr/libexec/fvunlock/daemon.sh"
 	"the service runs the daemon"
 assert_contains "$PROCD_CALLS" "respawn 3600 5 5" \
 	"the daemon is respawned when it dies"
+# procd carries a service's output to syslog only when asked for it: the
+# daemon logs through stdout and stderr, so without these two logread
+# stays empty, whatever the daemon does.
+assert_contains "$PROCD_CALLS" "stdout 1" "the daemon's stdout reaches the log"
+assert_contains "$PROCD_CALLS" "stderr 1" "the daemon's stderr reaches the log"
 assert_contains "700" "$(stat -c %a /var/run/fvunlock 2>/dev/null)" \
 	"the state directory is created 0700"
 
