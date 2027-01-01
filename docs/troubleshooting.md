@@ -54,8 +54,11 @@ Every line is `fvunlock: info|warn|err <event>: <detail>`:
 line and `ls /etc/rc.d/ | grep fvunlock`; enable and start it:
 `/etc/init.d/fvunlock enable && /etc/init.d/fvunlock start`. Also check
 `enabled` in `/etc/config/fvunlock` is `1`. A live state in `fvunlock
-status` with an empty log means a package before `0.1.0-r2`, whose
-daemon output never reached the log: upgrade.
+status` with an empty log means the daemon's output goes nowhere: a
+package before `0.1.0-r2`, or one upgraded to it without a restart —
+procd keeps a running instance whose command did not change, so the old
+process keeps running with nothing to show for it. Upgrade, then
+`/etc/init.d/fvunlock restart`.
 
 **`config: …` every minute.** The named thing is missing: `host`/`user`
 not set (`fvunlock setup`), password file empty, or

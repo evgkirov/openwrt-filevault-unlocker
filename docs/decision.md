@@ -115,6 +115,13 @@ What this router taught, all of it in `0.1.0-r2`:
   upgrade only restarts it. The README says so, instead of claiming the
   service waits for `fvunlock setup`; what a half-configured daemon
   cannot do is send anything, because `config_ok` refuses it first.
+- procd restarts a running instance only when attributes it compares
+  change — the command, the environment, the user and the like — and
+  `stdout 1`/`stderr 1` are not among them. So the upgrade to `0.1.0-r2`
+  and `fvunlock setup`'s `start` applied the log settings without
+  restarting the daemon from the first install, which kept writing to
+  `/dev/null`. `/etc/init.d/fvunlock restart` is the step after any
+  upgrade; the README and troubleshooting.md say so.
 
 # Stage 1 — the Mac and the router agree (before enabling the daemon)
 

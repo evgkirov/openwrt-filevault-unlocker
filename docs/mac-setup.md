@@ -181,10 +181,13 @@ Mac itself, not from an unverified `ssh-keyscan` from elsewhere.
 
 ## 6. A stable address
 
-A DHCP reservation for the Mac on the router (LuCI › Network › DHCP and
-DNS › Static Leases), so the Mac always answers at the address in the
-router's config. The router identifies the Mac by host key, but it must
-be able to *reach* it.
+A DHCP reservation for the Mac on whatever hands out addresses on your
+LAN, so the Mac always answers at the address in the router's config: on
+the OpenWrt router itself when it is the gateway (LuCI › Network › DHCP
+and DNS › Static Leases), otherwise on the main gateway — an OpenWrt box
+that only bridges or gives access has no leases to reserve
+(`cat /tmp/dhcp.leases` on it is empty). The router identifies the Mac
+by host key, but it must be able to *reach* it.
 
 ## 7. Restarts you plan
 

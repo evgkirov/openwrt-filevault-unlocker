@@ -27,7 +27,8 @@ the idea and the Mac-side recipe come from
   packages.
 - Any Mac/Linux box with Docker, to build the package.
 - The router and the Mac on the same network, with a **DHCP reservation
-  for the Mac** on that router.
+  for the Mac** on whatever hands out addresses there: that router when
+  it is the gateway, otherwise the main gateway.
 
 ## Mac side
 
@@ -117,6 +118,12 @@ OpenWrt enables and starts the service as the package installs — its rule
 for every package with an init script. With nothing configured yet the
 daemon only logs `config: host must be set` once a minute and sends
 nothing; `fvunlock setup`, or the configuration below, finishes it.
+
+A later upgrade does not restart the running daemon by itself: procd
+keeps an instance whose command did not change. After `apk add` of a new
+version, run `/etc/init.d/fvunlock restart`; that is what makes the new
+code run — and, on a router upgraded from `0.1.0-r1`, what makes the
+daemon's lines reach the log at all.
 
 ## Minimal working configuration
 
