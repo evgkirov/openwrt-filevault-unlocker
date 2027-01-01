@@ -87,7 +87,7 @@ It downloads the OpenWrt SDK (25.12.7, `ramips/mt7621`) into
 and prints the artifact path as its last line:
 
 ```
-bin/fvunlock-0.1.0-r2.apk
+bin/fvunlock-0.1.1-r1.apk
 ```
 
 Re-run it after any change: the SDK stays cached, a build takes a few
@@ -102,15 +102,15 @@ around in the package.
 # Copy the package over ssh: since OpenSSH 9.0, scp speaks SFTP, which the
 # router's sshd does not serve ("scp: Connection closed"). scp -O works
 # too on a default image, which carries Dropbear's own scp.
-ssh root@<router> 'cat > /tmp/fvunlock-0.1.0-r2.apk' < bin/fvunlock-0.1.0-r2.apk
+ssh root@<router> 'cat > /tmp/fvunlock-0.1.1-r1.apk' < bin/fvunlock-0.1.1-r1.apk
 ssh root@<router>
-apk add --allow-untrusted /tmp/fvunlock-0.1.0-r2.apk
+apk add --allow-untrusted /tmp/fvunlock-0.1.1-r1.apk
 ```
 
 `apk add` also pulls in the runtime dependencies: `openssh-client` (`ssh`),
 `openssh-keygen` and `openssh-client-utils` (`ssh-keyscan`, and the
 `ssh-keygen` that reads a fingerprint — Dropbear's cannot), and `sshpass`.
-Afterwards `apk info fvunlock` introduces the package as `fvunlock-0.1.0-r2`
+Afterwards `apk info fvunlock` introduces the package as `fvunlock-0.1.1-r1`
 and describes it; `apk info -R fvunlock` lists its dependencies as `libc`,
 `openssh-client`, `openssh-client-utils`, `openssh-keygen`, `sshpass`.
 

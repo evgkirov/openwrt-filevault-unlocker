@@ -7,6 +7,8 @@ prints it.
 
 ## Unreleased
 
+## 0.1.1-r1 - 2027-01-01
+
 ### Added
 
 - GitHub Actions: the unit and integration tests run on every push, and
@@ -14,6 +16,11 @@ prints it.
   `fvunlock-<version>-r<release>.apk` and its `.sha256`. The project skill
   `@release` prepares a release end to end: the version bump, the
   changelog entry, the release commit and the tag.
+- `scripts/next-version.sh`, `scripts/check-release-tag.sh` and
+  `scripts/release-notes.sh`: the version for a bump, the check that a tag
+  agrees with the Makefile, and a tag's section of `CHANGELOG.md`.
+- Unit tests for the CLI, the package scripts and the release scripts, and
+  an integration check of the real `ssh-keyscan` against a closed port.
 
 ### Fixed
 
@@ -23,6 +30,9 @@ prints it.
   it; the daemon's `config: ...` line does the same. A failed scan says
   which way it failed: no answer within 5 s, an answer without an ed25519
   key, or `ssh-keyscan`'s own last error.
+- The shipped `/etc/config/fvunlock` comments what OpenWrt actually does:
+  the service is enabled as the package installs, and a half-configured
+  daemon logs `config: ...` and sends nothing.
 
 ## 0.1.0-r2 - 2027-01-01
 
