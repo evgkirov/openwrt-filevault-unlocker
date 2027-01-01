@@ -98,7 +98,10 @@ around in the package.
 ## Installing on the router
 
 ```sh
-scp bin/fvunlock-0.1.0-r1.apk root@<router>:/tmp/
+# Copy the package over ssh: since OpenSSH 9.0, scp speaks SFTP, which the
+# router's sshd does not serve ("scp: Connection closed"). scp -O works
+# too on a default image, which carries Dropbear's own scp.
+ssh root@<router> 'cat > /tmp/fvunlock-0.1.0-r1.apk' < bin/fvunlock-0.1.0-r1.apk
 ssh root@<router>
 apk add --allow-untrusted /tmp/fvunlock-0.1.0-r1.apk
 ```

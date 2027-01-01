@@ -95,6 +95,18 @@ a very busy Wi-Fi link, an AP with aggressive idle timeouts, a
 firewall. `logread -e fvunlock` with `debug '1'` in the config shows the
 raw (masked) attempt output.
 
+**`scp: Connection closed` while copying the package to the router.**
+Since OpenSSH 9.0, `scp` speaks SFTP; the router's Dropbear serves none
+(`ash: /usr/libexec/sftp-server: not found` is its shell saying so). Copy
+it the README's way, through `ssh` and `cat`:
+
+```sh
+ssh root@<router> 'cat > /tmp/fvunlock-0.1.0-r1.apk' < bin/fvunlock-0.1.0-r1.apk
+```
+
+or use `scp -O`, which needs an `scp` on the router — a default image has
+Dropbear's own.
+
 ## By hand: probe and attempt
 
 Exactly what the daemon runs, with its exit codes. Both expect
