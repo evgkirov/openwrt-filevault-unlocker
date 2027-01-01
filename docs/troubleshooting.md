@@ -1,0 +1,164 @@
+# Troubleshooting fvunlock
+
+Everything the daemon does ends up in one place:
+
+```sh
+logread -e fvunlock        # the whole story
+fvunlock status            # the state right now
+```
+
+## States and what they mean
+
+`fvunlock status` shows `state=…` (set by the daemon; `-` before it ever
+ran) and `enabled=` (what the init script reads):
+
+| State | The Mac | The daemon does |
+|---|---|---|
+| `DOWN` | No route / timeout / name does not resolve | probes every `poll_interval` |
+| `BOOTING` | Port closed, or SSH not ready yet | probes every `poll_interval` |
+| `LOCKED` | Advertises a password prompt (pre-boot, or booted without its drop-in) | one attempt, then again after `poll_interval`/backoff |
+| `UNLOCKING` | An attempt is running | — (state for the log) |
+| `POST_UNLOCK_WAIT` | Password accepted; macOS is starting | quiet for `post_unlock_wait`, then waits for `UP` |
+| `UP` | Booted and marked (drop-in in place) | heartbeat only, **no password ever** |
+| `UNKNOWN` | Host key mismatch, or an unexpected auth-method list | heartbeat, no password |
+| `FAILED` | Refused 3×, or 3 inconclusive in a row | heartbeat, no attempts until `fvunlock reset` |
+
+## Log events
+
+Every line is `fvunlock: info|warn|err <event>: <detail>`:
+
+- `state: <NEW> (was <OLD>)` — every state change.
+- `probe: result=<…> list=<…>` — with `debug=1`, each probe.
+- `unlocked: host=… user=…` — the password was accepted.
+- `state_up: host=…` — the Mac finished booting after an unlock.
+- `unlock_failed: attempts=N/3 host=…` — an explicit refusal (wrong
+  password).
+- `unlock_inconclusive: inconsecutive=N/3 hint=…` — password sent, no
+  answer.
+- `unlock_not_sent: host=…` — the Mac never asked for a password.
+- `unknown_hostkey: seen=SHA256:… expected_file=…` — a foreign host key;
+  **no password was sent**.
+- `unexpected_auth_methods: list=…` — an SSH server with a list that is
+  neither pre-boot nor the marker.
+- `boot_timeout: waited=300s host=…` — no `UP` within `boot_timeout` of
+  an unlock (logged once).
+- `state_failed: reason=refused|inconclusive` — the daemon stopped
+  trying.
+- `reset: counters cleared` — `fvunlock reset`.
+- `config: <what is missing>` — every heartbeat until fixed.
+
+## The usual failures
+
+**Nothing in the log at all.** The service is not running:
+`/etc/init.d/fvunlock enabled?` — check `fvunlock status`'s `enabled=`
+line and `ls /etc/rc.d/ | grep fvunlock`; enable and start it:
+`/etc/init.d/fvunlock enable && /etc/init.d/fvunlock start`. Also check
+`enabled` in `/etc/config/fvunlock` is `1`.
+
+**`config: …` every minute.** The named thing is missing: `host`/`user`
+not set (`fvunlock setup`), password file empty, or
+`config: host key file missing, run: fvunlock scan-hostkey` (the
+daemon recovers by itself once the file exists again).
+
+**`unknown_hostkey: seen=SHA256:…`.** The Mac's address now has another
+SSH server, or the Mac's host keys changed (a macOS reinstall does
+this). Compare `seen` with `sudo ssh-keygen -lf
+/etc/ssh/ssh_host_ed25519_key.pub` **on the Mac**; if it matches the
+Mac, re-pin:
+
+```sh
+fvunlock scan-hostkey          # shows the line + fingerprint, asks
+                                # "Write this key? [y/N]"
+fvunlock reset                 # clears FAILED, if it got that far
+```
+
+**`unexpected_auth_methods` while the Mac is booted.** The drop-in is
+missing or not in effect: [mac-setup.md](mac-setup.md) step 4, then
+`sudo sshd -T -C user=<unlockuser>` must show the three lines.
+
+**`state_failed: reason=refused`.** The stored password is wrong. Fix it
+on the router (`fvunlock setup`, or rewrite the password file by hand),
+then:
+
+```sh
+fvunlock reset
+```
+
+**`state_failed: reason=inconclusive`.** Three attempts got no answer.
+The hint line says it: either the Mac is booted and missing its drop-in
+(fix on the Mac, then `fvunlock reset`), or the network drops the
+connection mid-attempt (see below).
+
+**Attempts hang for `unlock_timeout` and end inconclusive.** Something
+between the router and the Mac eats the connection after the password:
+a very busy Wi-Fi link, an AP with aggressive idle timeouts, a
+firewall. `logread -e fvunlock` with `debug '1'` in the config shows the
+raw (masked) attempt output.
+
+## By hand: probe and attempt
+
+Exactly what the daemon runs, with its exit codes. Both expect
+`host='…'`, `user='…'` in `/etc/config/fvunlock`; the examples use
+`unlockuser` and `192.168.1.10`.
+
+The probe — **no password involved**, whatever the Mac answers:
+
+```sh
+ssh -F /dev/null -N -o BatchMode=yes -o StrictHostKeyChecking=yes \
+    -o UserKnownHostsFile=/etc/fvunlock/known_hosts -o GlobalKnownHostsFile=/dev/null \
+    -o HostKeyAlgorithms=ssh-ed25519 -o PubkeyAuthentication=no \
+    -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+    -o ConnectTimeout=5 -o ConnectionAttempts=1 -o UpdateHostKeys=no \
+    -o ControlMaster=no -o ControlPath=none -o LogLevel=ERROR \
+    unlockuser@192.168.1.10
+```
+
+What it prints tells the stage:
+
+| stderr | The Mac is |
+|---|---|
+| `Permission denied (keyboard-interactive).` | booted, marked — good |
+| `Permission denied (publickey,password,keyboard-interactive).` | at pre-boot, or booted without its drop-in |
+| `Host key verification failed.` | not the pinned host |
+| `Connection refused` / `Connection closed` | booting / port closed |
+| `Connection timed out` / `No route to host` | down |
+
+One attempt — the password is read by `sshpass -f` from the file and goes
+nowhere else:
+
+```sh
+timeout 60 sshpass -v -f /etc/fvunlock/password ssh -F /dev/null -N \
+    -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/fvunlock/known_hosts \
+    -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 \
+    -o PreferredAuthentications=keyboard-interactive -o PubkeyAuthentication=no \
+    -o PasswordAuthentication=no -o NumberOfPasswordPrompts=1 \
+    -o ConnectTimeout=5 -o ConnectionAttempts=1 -o UpdateHostKeys=no \
+    -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no -o ForwardX11=no \
+    -o ClearAllForwardings=yes unlockuser@192.168.1.10
+```
+
+At pre-boot with the right password it ends with:
+
+```
+SSHPASS: searching for password prompt using match "assword"
+SSHPASS: read: (unlockuser@192.168.1.10) Password:
+SSHPASS: detected prompt. Sending password.
+System successfully unlocked.
+You may now use SSH to authenticate normally.
+Connection to 192.168.1.10 closed by remote host.
+```
+
+A wrong password ends with `Permission denied
+(publickey,password,keyboard-interactive).` — that is one spent attempt
+of the Mac's ten, so prefer testing with the Mac booted, where `fvunlock
+unlock` costs nothing.
+
+Or just let the CLI do it and say the result:
+
+```sh
+fvunlock unlock      # 0 unlocked; 1 refused; 2 inconclusive; 3 busy; 4 not asked
+```
+
+**Do not run a manual attempt while the daemon might** — the lock
+prevents double sends (`unlock: BUSY`, exit 3), and `logread -e fvunlock`
+shows what the daemon itself decided.

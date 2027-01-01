@@ -1,0 +1,183 @@
+# Design decisions and what the owner verifies
+
+The full reasoning lives in the design spec
+(`docs/superpowers/specs/2027-01-01-fvunlock-design.md`); this file keeps
+the decisions that shape how you use the thing, and the two stages you run
+on the real hardware **before** trusting it with an unattended unlock.
+Paste the output back to whoever helps you with this repository when
+something differs from what is written here.
+
+## Approach: ash daemon on the router (A), not a Go service (B)
+
+- **A — chosen:** a BusyBox `ash` daemon with `openssh-client` +
+  `sshpass`, the package's only runtime dependencies. ~100 lines of
+  shell, no cross-compiled binary, nothing to rebuild per architecture
+  (`PKGARCH:=all`), debuggable with `logread` and `ssh` by hand. On
+  MT7621 (128 MB RAM) the daemon sleeps between probes; one `ssh` process
+  runs per probe.
+- **B — rejected:** a Go (or Rust) daemon, like lime. One static binary,
+  but a toolchain per target, an SDK build per architecture, and a
+  black box on the box. The router side of this problem is a handful of
+  `ssh` invocations; a compiled language buys nothing here that ash
+  cannot say.
+
+## Password storage: a file on the router
+
+`/etc/fvunlock/password`, `0600`, root, written by `fvunlock setup`
+(`sshpass -f` reads it; it is never an argument, never logged unmasked).
+The alternative — tmpfs plus manual entry after each router reboot — is
+not autonomous in the very scenario the service exists for (a power cut
+reboots the router too). Exposure equals router compromise; the
+mitigation is what the account itself is worth: a hidden, standard,
+no-shell user whose password buys a decrypted Mac at its login window
+(see [security.md](security.md)).
+
+## Notifications: out of the MVP
+
+The events end in the system log only (`logread -e fvunlock`); no
+ntfy/Telegram/Home Assistant, no `curl` on the router. Event names are
+stable, so a notifier can be added later without touching the state
+machine. Decided with the owner; the config has no `notify_*` keys.
+
+## License: AGPL-3.0-only
+
+Same as lime, whose idea and Mac-side recipe this project builds on.
+The package metadata (`PKG_LICENSE`, `PKG_LICENSE_FILES`) and the
+repository root (`LICENSE`) carry it.
+
+## The marker, in one paragraph
+
+A booted Mac must be recognizable without a password: the
+`sshd_config.d` drop-in restricts the unlock account to
+`keyboard-interactive`, while the pre-boot server advertises OpenSSH's
+defaults (`publickey,password,keyboard-interactive`). The router probes
+with every client auth method disabled and reads the list in the
+refusal — no secret involved. The Mac is identified by its pinned
+ed25519 host key in both stages.
+
+---
+
+# Stage 0 — the router can host this (before installing fvunlock)
+
+Run on the router. Everything needed later is either confirmed or
+installed by hand here, so the package's dependencies are known to be
+fetchable *before* the first real unlock needs them.
+
+```sh
+cat /etc/openwrt.release
+#   expect: a 25.12.x release line, e.g. "OpenWrt 25.12.7 ... ramips/mt7621"
+
+df -h /overlay
+#   expect: tens of MB free; fvunlock + openssh-client + sshpass fit in ~5 MB
+
+apk add openssh-client sshpass
+#   expect: "OK: N MiB in M packages" after fetching both; remember the names
+
+ls -l /dev/pts/0
+#   expect: a character device exists — sshpass needs a pty
+
+timeout --help
+#   expect: BusyBox usage text (a "BusyBox v1.x.x multi-call binary" header)
+
+command -v logread
+#   expect: /sbin/logread
+```
+
+Findings (paste here if anything differs):
+
+```
+openwrt_release:
+overlay_free_mb:
+apk_add: 
+dev_pts: 
+timeout: 
+logread: 
+```
+
+# Stage 1 — the Mac and the router agree (before enabling the daemon)
+
+With the Mac **booted**, run on the router. The host key comes from the
+Mac (mac-setup.md step 5); `192.168.1.10` and `unlockuser` stand for
+your Mac's address and unlock account.
+
+```sh
+mkdir -p -m 700 /etc/fvunlock
+
+# 1. Pin the key by hand, after comparing the fingerprint with the Mac's own:
+ssh-keyscan -T 5 -t ed25519 192.168.1.10 > /tmp/hostkey
+ssh-keygen -lf /tmp/hostkey
+#   compare with: sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub  (on the Mac)
+cp /tmp/hostkey /etc/fvunlock/known_hosts && chmod 600 /etc/fvunlock/known_hosts
+
+# 2. The password file, 0600 (or wait and let fvunlock setup write it):
+printf '%s\n' 'THE UNLOCK PASSWORD' > /etc/fvunlock/password
+chmod 600 /etc/fvunlock/password
+```
+
+**Booted** — the probe must show the marker:
+
+```sh
+ssh -F /dev/null -N -o BatchMode=yes -o StrictHostKeyChecking=yes \
+    -o UserKnownHostsFile=/etc/fvunlock/known_hosts -o GlobalKnownHostsFile=/dev/null \
+    -o HostKeyAlgorithms=ssh-ed25519 -o PubkeyAuthentication=no \
+    -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+    -o ConnectTimeout=5 -o ConnectionAttempts=1 -o UpdateHostKeys=no \
+    -o ControlMaster=no -o ControlPath=none -o LogLevel=ERROR \
+    unlockuser@192.168.1.10
+```
+
+Expected output and exit status:
+
+```
+Permission denied (keyboard-interactive).
+```
+
+**At pre-boot** — restart the Mac the plain way (`sudo shutdown -r now`),
+wait for the FileVault screen, and run the same probe from the router:
+
+Expected output:
+
+```
+Permission denied (publickey,password,keyboard-interactive).
+```
+
+Then one attempt, timed:
+
+```sh
+time timeout 60 sshpass -v -f /etc/fvunlock/password ssh -F /dev/null -N \
+    -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/fvunlock/known_hosts \
+    -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 \
+    -o PreferredAuthentications=keyboard-interactive -o PubkeyAuthentication=no \
+    -o PasswordAuthentication=no -o NumberOfPasswordPrompts=1 \
+    -o ConnectTimeout=5 -o ConnectionAttempts=1 -o UpdateHostKeys=no \
+    -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no -o ForwardX11=no \
+    -o ClearAllForwardings=yes unlockuser@192.168.1.10
+```
+
+Expected: `System successfully unlocked.`, then
+`Connection to 192.168.1.10 closed by remote host.` (or a reset/hang
+that `timeout` ends). How the connection ended is exactly what the
+daemon classifies, so record it.
+
+Then, still on the router, time how long the Mac takes from that
+attempt to a probe showing the booted marker (the first command again,
+polled by hand or with `fvunlock status` once the daemon is installed):
+
+Findings (paste here):
+
+```
+booted_probe_output:
+preboot_probe_output:
+attempt_output:
+attempt_connection_end:
+attempt_elapsed_s:
+seconds_to_up_after_unlock:
+```
+
+Optional, and it costs one of the Mac's ten password attempts (owner's
+call): one **wrong** password at pre-boot to record the refusal text.
+Expected: `Permission denied
+(publickey,password,keyboard-interactive).` after the prompt.
+
+Both stages green ⇒ continue with [README.md](../README.md) ("Enabling
+and the first real test").
