@@ -4,8 +4,10 @@
 # to the same defaults, except that a missing enabled means 0.
 
 config fvunlock 'main'
-	# The daemon runs only when this is 1. The service itself is off
-	# until it is enabled: fvunlock setup, or /etc/init.d/fvunlock enable.
+	# The daemon runs only when this is 1. The service is enabled as the
+	# package installs (OpenWrt's rule for packages with an init script);
+	# until fvunlock setup fills in host, user, password file and key, the
+	# daemon only logs "config: ..." and sends nothing.
 	option enabled '1'
 	# The Mac's address (IP or host name); keep it stable with a DHCP
 	# reservation on this router.

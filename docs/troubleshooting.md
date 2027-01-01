@@ -53,12 +53,32 @@ Every line is `fvunlock: info|warn|err <event>: <detail>`:
 `/etc/init.d/fvunlock enabled?` — check `fvunlock status`'s `enabled=`
 line and `ls /etc/rc.d/ | grep fvunlock`; enable and start it:
 `/etc/init.d/fvunlock enable && /etc/init.d/fvunlock start`. Also check
-`enabled` in `/etc/config/fvunlock` is `1`.
+`enabled` in `/etc/config/fvunlock` is `1`. A live state in `fvunlock
+status` with an empty log means a package before `0.1.0-r2`, whose
+daemon output never reached the log: upgrade.
 
 **`config: …` every minute.** The named thing is missing: `host`/`user`
 not set (`fvunlock setup`), password file empty, or
 `config: host key file missing, run: fvunlock scan-hostkey` (the
 daemon recovers by itself once the file exists again).
+
+**`… not found in PATH; apk add openssh-…` or `…; apk add sshpass`** —
+from `fvunlock setup` or `fvunlock scan-hostkey` before anything is
+asked, or as `config: …` in the log: the named tool is not installed.
+Run the named `apk add`. (A package before `0.1.0-r2` pulled in
+`openssh-client` only, which carries `ssh` and `scp` and nothing else;
+upgrading brings `openssh-client-utils` with `ssh-keyscan` and
+`openssh-keygen` with the `ssh-keygen` that reads a fingerprint.)
+
+**`scan-hostkey: no host key from <mac>: no answer from port 22 within
+5 s`.** Nothing answers at that address: the Mac is off, or not where
+the router looks for it — the usual cause, right after a DHCP
+reservation the Mac has not taken yet. Check the address on the Mac
+(`ipconfig getifaddr en0`, or System Settings › Network) and use the
+one it has now. `…: connected, but the Mac offered no ed25519 key`
+means something else answered: Remote Login is off, or it is not the
+Mac. Any other text after the colon is `ssh-keyscan`'s own error, read
+as it is.
 
 **`unknown_hostkey: seen=SHA256:…`.** The Mac's address now has another
 SSH server, or the Mac's host keys changed (a macOS reinstall does
@@ -101,7 +121,7 @@ Since OpenSSH 9.0, `scp` speaks SFTP; the router's Dropbear serves none
 it the README's way, through `ssh` and `cat`:
 
 ```sh
-ssh root@<router> 'cat > /tmp/fvunlock-0.1.0-r1.apk' < bin/fvunlock-0.1.0-r1.apk
+ssh root@<router> 'cat > /tmp/fvunlock-0.1.0-r2.apk' < bin/fvunlock-0.1.0-r2.apk
 ```
 
 or use `scp -O`, which needs an `scp` on the router — a default image has
@@ -148,6 +168,10 @@ timeout 60 sshpass -v -f /etc/fvunlock/password ssh -F /dev/null -N \
     -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no -o ForwardX11=no \
     -o ClearAllForwardings=yes unlockuser@192.168.1.10
 ```
+
+Where BusyBox has no `timeout` applet (the RT-AX53U image has none),
+leave `timeout 60` out and end a silent attempt with Ctrl-C; the daemon
+ends its own attempts with a watchdog there.
 
 At pre-boot with the right password it ends with:
 

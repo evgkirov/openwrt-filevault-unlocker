@@ -86,7 +86,7 @@ It downloads the OpenWrt SDK (25.12.7, `ramips/mt7621`) into
 and prints the artifact path as its last line:
 
 ```
-bin/fvunlock-0.1.0-r1.apk
+bin/fvunlock-0.1.0-r2.apk
 ```
 
 Re-run it after any change: the SDK stays cached, a build takes a few
@@ -101,15 +101,22 @@ around in the package.
 # Copy the package over ssh: since OpenSSH 9.0, scp speaks SFTP, which the
 # router's sshd does not serve ("scp: Connection closed"). scp -O works
 # too on a default image, which carries Dropbear's own scp.
-ssh root@<router> 'cat > /tmp/fvunlock-0.1.0-r1.apk' < bin/fvunlock-0.1.0-r1.apk
+ssh root@<router> 'cat > /tmp/fvunlock-0.1.0-r2.apk' < bin/fvunlock-0.1.0-r2.apk
 ssh root@<router>
-apk add --allow-untrusted /tmp/fvunlock-0.1.0-r1.apk
+apk add --allow-untrusted /tmp/fvunlock-0.1.0-r2.apk
 ```
 
-`apk add` also pulls in the two runtime dependencies, `openssh-client`
-and `sshpass`. Afterwards `apk info fvunlock` introduces the package as
-`fvunlock-0.1.0-r1`, describes it, and lists its dependencies as
-`libc`, `openssh-client`, `sshpass`; nothing is enabled or started yet.
+`apk add` also pulls in the runtime dependencies: `openssh-client` (`ssh`),
+`openssh-keygen` and `openssh-client-utils` (`ssh-keyscan`, and the
+`ssh-keygen` that reads a fingerprint — Dropbear's cannot), and `sshpass`.
+Afterwards `apk info fvunlock` introduces the package as `fvunlock-0.1.0-r2`
+and describes it; `apk info -R fvunlock` lists its dependencies as `libc`,
+`openssh-client`, `openssh-client-utils`, `openssh-keygen`, `sshpass`.
+
+OpenWrt enables and starts the service as the package installs — its rule
+for every package with an init script. With nothing configured yet the
+daemon only logs `config: host must be set` once a minute and sends
+nothing; `fvunlock setup`, or the configuration below, finishes it.
 
 ## Minimal working configuration
 
@@ -123,8 +130,10 @@ default:
 # to the same defaults, except that a missing enabled means 0.
 
 config fvunlock 'main'
-	# The daemon runs only when this is 1. The service itself is off
-	# until it is enabled: fvunlock setup, or /etc/init.d/fvunlock enable.
+	# The daemon runs only when this is 1. The service is enabled as the
+	# package installs (OpenWrt's rule for packages with an init script);
+	# until fvunlock setup fills in host, user, password file and key, the
+	# daemon only logs "config: ..." and sends nothing.
 	option enabled '1'
 	# The Mac's address (IP or host name); keep it stable with a DHCP
 	# reservation on this router.
@@ -236,26 +245,31 @@ last_list=keyboard-interactive
 hint=logread -e fvunlock
 ```
 
-and the log shows the Mac recognized and left alone — one line:
+and the log shows the Mac recognized and left alone — one line, as
+`logread -e fvunlock` prints it:
 
 ```
-fvunlock: info state: UP (was -)
+Sun Jan  4 09:15:02 2027 daemon.info sh[1234]: fvunlock: info state: UP (was -)
 ```
 
-(`was -` is the daemon's state before its first probe. If the Mac is
-mid-boot or off when the daemon starts, the first line reads
-`state: BOOTING (was -)` or `state: DOWN (was -)` instead, and follows
-the Mac up; the `fvunlock: info probe: result=…` lines appear with
-`debug '1'`.)
+(`sh[1234]` is procd's tag for the daemon's output, its command's first
+word and pid; `daemon.info` is a line the daemon wrote to stdout,
+`daemon.err` one of its warnings or errors. Below, lines are shown
+without the time and the tag. `was -` is the daemon's state before its
+first probe. If the Mac is mid-boot or off when the daemon starts, the
+first line reads `state: BOOTING (was -)` or `state: DOWN (was -)`
+instead, and follows the Mac up; the `fvunlock: info probe: result=…`
+lines appear with `debug '1'`.)
 
 ## Before the first real test
 
 Two short checklists on the real hardware, in
 [docs/decision.md](docs/decision.md):
 
-- **Stage 0** — the router can host this: release, free flash, the two
-  dependencies install, sshpass gets its pty, `timeout` and `logread`
-  exist.
+- **Stage 0** — the router can host this: release, free flash, the
+  dependencies install, sshpass gets its pty, `logread` exists, and
+  whether BusyBox has `timeout` (without it — as on the RT-AX53U image —
+  the daemon ends attempts with a watchdog of its own).
 - **Stage 1** — the Mac and the router agree: the marker probe by hand,
   booted and at pre-boot, one timed attempt, and how long the Mac takes
   from unlock to `UP`.
@@ -292,7 +306,8 @@ fvunlock: info state_up: host=192.168.1.10
 fvunlock: info state: UP (was BOOTING)
 ```
 
-(`probe:` lines only with `debug '1'`.) The Mac sits decrypted at its
+(`probe:` lines only with `debug '1'`; `logread` prefixes each line with
+the time, `daemon.info` and `sh[<pid>]`.) The Mac sits decrypted at its
 login window — that is the goal; nobody is logged in. If the password
 were wrong, you would see `unlock_failed: attempts=1/3 …` instead and,
 after the third, `state_failed: reason=refused`, after which

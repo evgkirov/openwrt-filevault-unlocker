@@ -9,8 +9,10 @@ something differs from what is written here.
 
 ## Approach: ash daemon on the router (A), not a Go service (B)
 
-- **A — chosen:** a BusyBox `ash` daemon with `openssh-client` +
-  `sshpass`, the package's only runtime dependencies. ~100 lines of
+- **A — chosen:** a BusyBox `ash` daemon with `openssh-client`,
+  `openssh-keygen`, `openssh-client-utils` and `sshpass` as the package's
+  runtime dependencies (the two middle ones bring `ssh-keyscan` and
+  OpenSSH's `ssh-keygen`; see Stage 0). ~100 lines of
   shell, no cross-compiled binary, nothing to rebuild per architecture
   (`PKGARCH:=all`), debuggable with `logread` and `ssh` by hand. On
   MT7621 (128 MB RAM) the daemon sleeps between probes; one `ssh` process
@@ -83,22 +85,44 @@ command -v logread
 #   expect: /sbin/logread
 ```
 
-Findings (paste here if anything differs):
+Findings (2027-01-01, read over ssh on the owner's RT-AX53U with the
+package installed; anything that differs on another router goes here too):
 
 ```
-openwrt_release:
-overlay_free_mb:
-apk_add: 
-dev_pts: 
-timeout: 
-logread: 
+openwrt_release: OpenWrt 25.12.7 mipsel_24kc
+overlay_free_mb: 27.9 of 32.4
+apk_add:         openssh-client 10.6_p2-r1 and sshpass 1.10-r1 came with fvunlock's dependencies; openssh-client-utils and openssh-keygen follow from 0.1.0-r2 on
+dev_pts:         crw--w--w- /dev/pts/0
+timeout:         not found: no such applet in BusyBox 1.37.0 — run_with_watchdog ends attempts instead (checked on the router: exit 124 right at the cap)
+logread:         /sbin/logread
 ```
+
+What this router taught, all of it in `0.1.0-r2`:
+
+- `openssh-client` carries `ssh` and `scp` and nothing else: there was
+  no `ssh-keyscan`, and `ssh-keygen` was Dropbear's, which cannot read a
+  fingerprint (`Unknown argument -lf`). The package now depends on
+  `openssh-client-utils` and `openssh-keygen`, and `fvunlock setup`,
+  `fvunlock scan-hostkey` and the daemon's `config:` line name a missing
+  tool with the package that brings it.
+- The daemon's output never reached `logread`: procd carries a service's
+  stdout and stderr to syslog only when the init script asks for it
+  (`stdout 1`, `stderr 1`). The daemon had been running since the
+  install with nothing to show for it; the init script asks now — stdout
+  as `daemon.info`, stderr as `daemon.err`, each line tagged `sh[<pid>]`.
+- The service is enabled and started as the package installs: OpenWrt's
+  `default_postinst` does it for every init script in a package, and an
+  upgrade only restarts it. The README says so, instead of claiming the
+  service waits for `fvunlock setup`; what a half-configured daemon
+  cannot do is send anything, because `config_ok` refuses it first.
 
 # Stage 1 — the Mac and the router agree (before enabling the daemon)
 
 With the Mac **booted**, run on the router. The host key comes from the
 Mac (mac-setup.md step 5); `192.168.1.10` and `unlockuser` stand for
-your Mac's address and unlock account.
+your Mac's address and unlock account. The `ssh-keyscan` and
+`ssh-keygen` here are the package's dependencies: install it first, or
+`apk add openssh-client-utils`.
 
 ```sh
 mkdir -p -m 700 /etc/fvunlock
@@ -154,6 +178,10 @@ time timeout 60 sshpass -v -f /etc/fvunlock/password ssh -F /dev/null -N \
     -o ClearAllForwardings=yes unlockuser@192.168.1.10
 ```
 
+Where BusyBox has no `timeout` applet (see the Stage 0 findings), drop
+`timeout 60` and end a silent attempt with Ctrl-C; the daemon ends its
+own attempts with a watchdog there.
+
 Expected: `System successfully unlocked.`, then the connection ends —
 cleanly (`Connection to 192.168.1.10 closed by remote host.`), by a
 reset, or by silence. The silent ending is the one this Mac actually
@@ -172,7 +200,7 @@ attempt's own elapsed time.
 Findings (paste here):
 
 ```
-booted_probe_output:
+booted_probe_output: Permission denied (keyboard-interactive).   (2027-01-01, from the router to the booted Mac at 192.168.0.10; the key not pinned, nothing written)
 preboot_probe_output:
 attempt_output:
 attempt_connection_end:
