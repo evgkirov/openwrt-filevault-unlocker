@@ -208,12 +208,26 @@ Findings (paste here):
 
 ```
 booted_probe_output: Permission denied (keyboard-interactive).   (2027-01-01, from the router to the booted Mac at 192.168.0.10; the key not pinned, nothing written)
-preboot_probe_output:
-attempt_output:
-attempt_connection_end:
-attempt_elapsed_s:
-seconds_to_up_after_unlock:
+preboot_probe_output: seen by the daemon, not by hand: a Mac mini powered on from off advertised the pre-boot list, and the daemon went UNLOCKING straight from DOWN (20:46:01). The list itself is logged only with debug '1'
+attempt_output: not captured (debug '0'): the daemon logged `unlocked: host=… user=…` — the password was accepted, once
+attempt_connection_end: silence — the attempt ran the whole unlock_timeout (20:46:01 → 20:47:01) and was ended by run_with_watchdog, there being no timeout applet on this router; still classified UNLOCKED, from the unlock text
+attempt_elapsed_s: 60 (the cap; the password was accepted seconds in)
+seconds_to_up_after_unlock: booted and marked 65 s after the attempt began (a probe by hand at 20:47:06); the daemon logged state_up and UP at 20:49:02, its first probe after post_unlock_wait — 3 min 1 s from the attempt's start to UP
 ```
+
+The first real unlock, 2027-01-01 at 20:46, as `logread -e fvunlock`
+shows it (the names are the README's examples):
+
+```
+Fri Jan  1 20:46:01 2027 daemon.info sh[9401]: fvunlock: info state: UNLOCKING (was DOWN)
+Fri Jan  1 20:47:01 2027 daemon.info sh[9401]: fvunlock: info unlocked: host=192.168.1.10 user=cpgjspoegwgrmymc
+Fri Jan  1 20:47:01 2027 daemon.info sh[9401]: fvunlock: info state: POST_UNLOCK_WAIT (was UNLOCKING)
+Fri Jan  1 20:49:02 2027 daemon.info sh[9401]: fvunlock: info state_up: host=192.168.1.10
+Fri Jan  1 20:49:02 2027 daemon.info sh[9401]: fvunlock: info state: UP (was POST_UNLOCK_WAIT)
+```
+
+Counters stayed at `0/3` and `0/3`. No stray `Terminated` line reached
+the log when the watchdog killed the attempt.
 
 Optional, and it costs one of the Mac's ten password attempts (owner's
 call): one **wrong** password at pre-boot to record the refusal text.

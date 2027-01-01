@@ -287,7 +287,8 @@ expectations back into the repository's chat.
 ## The first real test
 
 With everything above green and the Mac booted (`fvunlock status` shows
-`state=UP`), on the Mac:
+`state=UP`), on the Mac — or switch it on from off, which is the same
+from the router's point of view, starting from `DOWN`:
 
 ```sh
 sudo shutdown -r now
@@ -299,26 +300,32 @@ On the router, watch it happen:
 logread -f -e fvunlock
 ```
 
-Expected, within a couple of minutes of the Mac reaching its FileVault
-screen:
+Expected — this is the first real unlock, as the router logged it (a
+Mac mini powered on from off; the names are the README's examples):
 
 ```
-fvunlock: info state: BOOTING (was UP)
-fvunlock: info probe: result=LOCKED list=publickey,password,keyboard-interactive
-fvunlock: info state: UNLOCKING (was BOOTING)
-fvunlock: info unlocked: host=192.168.1.10 user=cpgjspoegwgrmymc
-fvunlock: info state: POST_UNLOCK_WAIT (was UNLOCKING)
-fvunlock: info state: BOOTING (was POST_UNLOCK_WAIT)
-fvunlock: info state_up: host=192.168.1.10
-fvunlock: info state: UP (was BOOTING)
+Fri Jan  1 20:46:01 2027 daemon.info sh[9401]: fvunlock: info state: UNLOCKING (was DOWN)
+Fri Jan  1 20:47:01 2027 daemon.info sh[9401]: fvunlock: info unlocked: host=192.168.1.10 user=cpgjspoegwgrmymc
+Fri Jan  1 20:47:01 2027 daemon.info sh[9401]: fvunlock: info state: POST_UNLOCK_WAIT (was UNLOCKING)
+Fri Jan  1 20:49:02 2027 daemon.info sh[9401]: fvunlock: info state_up: host=192.168.1.10
+Fri Jan  1 20:49:02 2027 daemon.info sh[9401]: fvunlock: info state: UP (was POST_UNLOCK_WAIT)
 ```
 
-(`probe:` lines only with `debug '1'`; `logread` prefixes each line with
-the time, `daemon.info` and `sh[<pid>]`.) The Mac sits decrypted at its
-login window — that is the goal; nobody is logged in. If the password
-were wrong, you would see `unlock_failed: attempts=1/3 …` instead and,
-after the third, `state_failed: reason=refused`, after which
-`fvunlock reset` (after fixing the password) starts it over.
+How to read it. The attempt takes the whole `unlock_timeout` (60 s):
+the Mac's connection goes silent after the unlock text, and the daemon
+ends it itself — the password was accepted seconds in, and the counters
+stay at `0/3`. The Mac booted about a minute after the attempt began;
+`UP` follows once `post_unlock_wait` (120 s) is over, three minutes
+after the switch-on. A Mac restarted from booted (`sudo shutdown -r
+now`) is expected to begin with `state: BOOTING (was UP)` — its port
+goes away while it restarts — and to go on the same way; `probe:` lines
+appear only with `debug '1'`.
+
+The Mac sits decrypted at its login window — that is the goal; nobody
+is logged in. If the password were wrong, you would see
+`unlock_failed: attempts=1/3 …` instead and, after the third,
+`state_failed: reason=refused`, after which `fvunlock reset` (after
+fixing the password) starts it over.
 
 ## States, events, limitations
 

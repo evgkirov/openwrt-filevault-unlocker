@@ -116,7 +116,11 @@ connection mid-attempt (see below).
 between the router and the Mac eats the connection after the password:
 a very busy Wi-Fi link, an AP with aggressive idle timeouts, a
 firewall. `logread -e fvunlock` with `debug '1'` in the config shows the
-raw (masked) attempt output.
+raw (masked) attempt output. An attempt that takes the whole
+`unlock_timeout` and ends in `unlocked:` is not this: the Mac's
+connection goes silent after the unlock text, the daemon ends it
+itself, and the outcome is UNLOCKED — that is the normal unlock on the
+Mac mini this was built for.
 
 **`scp: Connection closed` while copying the package to the router.**
 Since OpenSSH 9.0, `scp` speaks SFTP; the router's Dropbear serves none
