@@ -18,7 +18,7 @@ TESTS_DIR=$PWD
 
 RUNTIME=$TESTS_DIR/.runtime
 ETC=$RUNTIME/etc-fvunlock
-SCENARIOS="fake_lists fake_unlock_output booted_no_password down_no_attempt closed_is_booting unknown_key_no_password unmarked_no_password config_error_recovers unlock_clean wrong_password_failed drop_then_retry hang_timeout booted_unmarked_cap no_secret_leak fresh_start_booted cli_status cli_unlock_forced cli_unlock_busy cli_reset_after_failed scan_hostkey_recovers cli_setup_booted cli_setup_unmarked"
+SCENARIOS="fake_lists fake_unlock_output booted_no_password down_no_attempt closed_is_booting unknown_key_no_password unmarked_no_password config_error_recovers unlock_clean wrong_password_failed drop_then_retry hang_timeout booted_unmarked_cap no_secret_leak fresh_start_booted cli_status cli_unlock_forced cli_unlock_busy cli_reset_after_failed scan_hostkey_recovers cli_setup_booted cli_setup_unmarked cli_scan_hostkey_closed"
 
 # --- checks ---------------------------------------------------------------
 # Each runs inside a scenario's subshell; a failed one ends the scenario.
@@ -413,6 +413,23 @@ scenario_cli_setup_unmarked() {
 	run_setup
 	expect_eq "$CLI_RC" 1 "setup: exit 1 when the Mac is not marked"
 	expect_contains "$CLI_ERR" "drop-in" "setup: names the missing drop-in"
+}
+
+scenario_cli_scan_hostkey_closed() {
+	# The real ssh-keyscan against a closed port: the owner is told why
+	# there is no key, not just that there is none.
+	set_mode closed
+	run_cli scan-hostkey --force
+	expect_eq "$CLI_RC" 1 "scan-hostkey: exit 1 when nothing answers"
+	expect_contains "$CLI_ERR" "scan-hostkey: no host key from fake: " \
+		"scan-hostkey: says why there is no key"
+	reason=${CLI_ERR#*no host key from fake: }
+	if [ -n "$reason" ]; then
+		echo "  ok scan-hostkey: the reason is not empty ($reason)"
+	else
+		fail "scan-hostkey: the reason is empty"
+	fi
+	expect_lacks "$CLI_OUT" "SHA256:" "scan-hostkey: prints no fingerprint"
 }
 
 # --- runner ---------------------------------------------------------------

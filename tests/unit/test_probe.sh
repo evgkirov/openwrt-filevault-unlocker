@@ -107,3 +107,41 @@ assert_eq "yes yes" "$(
 FAKE_SSH_OUT="unlockuser@mac: Permission denied (keyboard-interactive)."
 probe_host > "$STUB_DIR/out"
 assert_eq "UP |" "$PROBE_RESULT |$PROBE_SEEN_FP" "a marked Mac is UP and no fingerprint is scanned"
+
+echo "-- hostkey_scan"
+# t_scan STDERR STDOUT [RC]: a stand-in ssh-keyscan that prints STDERR on
+# stderr and STDOUT on stdout (\n escapes allowed), then exits RC (0 by
+# default). hostkey_scan's exit status, SCAN_LINE and SCAN_REASON follow,
+# and whatever hostkey_scan itself printed.
+t_scan() {
+	cat > "$STUB_DIR/bin/ssh-keyscan" <<EOF
+#!/bin/sh
+printf '%b' '$1' >&2
+printf '%b' '$2'
+exit ${3:-0}
+EOF
+	chmod +x "$STUB_DIR/bin/ssh-keyscan"
+	SCAN_LINE=unset
+	SCAN_REASON=unset
+	hostkey_scan > "$STUB_DIR/out" 2> "$STUB_DIR/err"
+	rc=$?
+	printf '%s|%s|%s|%s' "$rc" "$SCAN_LINE" "$SCAN_REASON" "$(cat "$STUB_DIR/out" "$STUB_DIR/err")"
+}
+host=192.168.1.10
+out=$(t_scan '# 192.168.1.10:22 SSH-2.0-OpenSSH_10.6\n' '192.168.1.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFake\n')
+assert_eq "0|192.168.1.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFake||" "$out" \
+	"hostkey_scan returns the key line and no reason"
+assert_eq "gone" "$([ -e "/tmp/fvunlock.keyscan.$$" ] && echo left || echo gone)" \
+	"hostkey_scan leaves no file behind"
+out=$(t_scan '' '' 1)
+assert_eq "1||no answer from port 22 within 5 s|" "$out" \
+	"a host that says nothing: no answer within the timeout"
+out=$(t_scan '' '# 192.168.1.10:22 SSH-2.0-OpenSSH_10.6\n' 1)
+assert_eq "1||connected, but the Mac offered no ed25519 key|" "$out" \
+	"a host that answers without an ed25519 key says so"
+out=$(t_scan '# 192.168.1.10:22 SSH-2.0-OpenSSH_10.6\nwrite (192.168.1.10): Broken pipe\n' '' 1)
+assert_eq "1||write (192.168.1.10): Broken pipe|" "$out" \
+	"an error from ssh-keyscan is the reason, its last line"
+out=$(t_scan 'getaddrinfo no-such.invalid: nodename nor servname provided, or not known\n' '' 1)
+assert_eq "1||getaddrinfo no-such.invalid: nodename nor servname provided, or not known|" "$out" \
+	"a name that does not resolve is the reason"

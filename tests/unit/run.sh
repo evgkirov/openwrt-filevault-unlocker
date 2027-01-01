@@ -17,6 +17,13 @@ FAILURES=0
 
 . "$UNIT/assert.sh"
 
+# The CLI finds its modules by their absolute path, as on the router; it is
+# installed the way the package installs it, so that test_cli.sh can run it.
+mkdir -p /usr/libexec/fvunlock /usr/bin
+cp "$LIB"/*.sh /usr/libexec/fvunlock/
+cp package/fvunlock/files/usr/bin/fvunlock /usr/bin/fvunlock
+chmod 755 /usr/bin/fvunlock
+
 # Every shell file must parse under ash before anything runs.
 for f in $(find tests package scripts -name '*.sh' -not -path '*/.runtime/*' 2>/dev/null | sort) \
 	package/fvunlock/files/usr/bin/* package/fvunlock/files/etc/init.d/*; do

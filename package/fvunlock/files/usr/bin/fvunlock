@@ -120,6 +120,16 @@ cmd_unlock() {
 	return "$rc"
 }
 
+# need_tools WHERE: the tools fvunlock runs must be on PATH, or WHERE is
+# given up at once, naming the one that is missing and the package that
+# brings it. Checked before anything is asked of the owner.
+need_tools() {
+	missing_tool || {
+		log_err "$1: $MISSING_TOOL not found in PATH; apk add $MISSING_PACKAGE"
+		return 1
+	}
+}
+
 # --- scan-hostkey ----------------------------------------------------------
 
 # cmd_scan_hostkey [--force]: pin the Mac's ed25519 host key: the key line
@@ -136,16 +146,17 @@ cmd_scan_hostkey() {
 		esac
 		shift
 	done
+	need_tools scan-hostkey || return 1
 	host=$(get_opt host '')
 	[ -n "$host" ] || {
 		log_err "scan-hostkey: no host in the configuration; run: fvunlock setup"
 		return 1
 	}
-	line=$(ssh-keyscan -T 5 -t ed25519 "$host" 2>/dev/null | grep -v '^#')
-	[ -n "$line" ] || {
-		log_err "scan-hostkey: no host key from $host"
+	hostkey_scan || {
+		log_err "scan-hostkey: no host key from $host: $SCAN_REASON"
 		return 1
 	}
+	line=$SCAN_LINE
 	fps=$(printf '%s\n' "$line" | ssh-keygen -lf - 2>/dev/null)
 	printf '%s\n' "$line"
 	printf '%s\n' "$fps"
@@ -175,11 +186,17 @@ cmd_scan_hostkey() {
 # and enable the service. The answers are read from stdin, one per line, so
 # the whole setup can be scripted as well as typed.
 #
-# The service is enabled only when the check passed: a Mac that advertises
-# a password prompt (at pre-boot, or booted without its drop-in) gets none
-# from here until the owner has looked at it.
+# The service is running already as a rule: OpenWrt's default postinst
+# enables and starts every init script as the package installs. What keeps
+# a Mac that advertises a password prompt (at pre-boot, or booted without
+# its drop-in) from getting one before the owner has looked at it is the
+# configuration gate: with no host, no password file or no pinned key, the
+# daemon only logs "config: ..." and sends nothing.
 cmd_setup() {
 	local new_host new_user pw1 pw2 answer echo_off
+	# Before the first question: no password is typed for a setup that
+	# cannot finish.
+	need_tools setup || return 1
 	echo_off=0
 	echo "fvunlock: info setup: the Mac's address, the unlock account and its password, then its host key" >&2
 	printf 'Mac address (IP or host name): ' >&2
@@ -278,10 +295,9 @@ cmd_setup() {
 		;;
 	esac
 
-	# Nothing runs before the service is enabled — by this setup, or by
-	# /etc/init.d/fvunlock enable — so a setup that stopped along the way
-	# leaves it off, across a reboot as well. enabled=1 is set here, after
-	# every check passed, right before the service is enabled.
+	# enabled=1 is written last, after every check passed, right before
+	# the service is enabled here: an owner who turned the daemon off with
+	# enabled=0 gets it back only from a setup that went through.
 	conf_set enabled 1 || { log_err "setup: cannot write the configuration"; return 1; }
 	if [ -x /etc/init.d/fvunlock ]; then
 		if /etc/init.d/fvunlock enable && /etc/init.d/fvunlock start; then

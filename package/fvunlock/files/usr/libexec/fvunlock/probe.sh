@@ -66,6 +66,31 @@ classify_probe_output() {
 	printf '%s\n' "$PROBE_RESULT"
 }
 
+# hostkey_scan: the Mac's ed25519 host key line, as ssh-keyscan prints it,
+# in SCAN_LINE; returns 1 when there is none, and SCAN_REASON then says
+# which of the three ways it went: nothing answered within the timeout,
+# something answered without an ed25519 key, or ssh-keyscan's own last
+# error line. The CLI shows the reason to the owner.
+hostkey_scan() {
+	local scan_out err_file
+	err_file="/tmp/fvunlock.keyscan.$$"
+	scan_out=$(ssh-keyscan -T 5 -t ed25519 "$host" 2>"$err_file")
+	SCAN_LINE=$(printf '%s\n' "$scan_out" | grep -v '^#')
+	SCAN_REASON=
+	if [ -z "$SCAN_LINE" ]; then
+		SCAN_REASON=$(grep -v '^#' "$err_file" | grep -v '^$' | tail -n 1)
+		if [ -z "$SCAN_REASON" ]; then
+			if printf '%s\n' "$scan_out" | grep -q '^#.*SSH-2\.0'; then
+				SCAN_REASON="connected, but the Mac offered no ed25519 key"
+			else
+				SCAN_REASON="no answer from port 22 within 5 s"
+			fi
+		fi
+	fi
+	rm -f "$err_file"
+	[ -n "$SCAN_LINE" ]
+}
+
 # seen_fingerprint: PROBE_SEEN_FP, the SHA256 fingerprint of the ed25519 key
 # the host presents right now (what scan-hostkey shows for a pinned one), or
 # "unknown" when it cannot be read. Printed as well.

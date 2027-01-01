@@ -222,10 +222,12 @@ printf 'fake ssh-ed25519 AAAAC3Nz\n' > "$WORK/t/known_hosts"
 t_conf host=192.168.1.10 user=unlockuser "password_file=$WORK/t/password" \
 	"hostkey_file=$WORK/t/known_hosts"
 config_ok
-assert_eq "1 sshpass not found in PATH" "$? $CONFIG_ERR" "config_ok names a missing tool"
+assert_eq "1 sshpass not found in PATH; apk add sshpass" "$? $CONFIG_ERR" \
+	"config_ok names a missing tool and the package that brings it"
 stub_tools
 PATH=/nonexistent
 config_ok
 rc=$?
 PATH="$ORIG_PATH"
-assert_eq "1 ssh not found in PATH" "$rc $CONFIG_ERR" "config_ok names ssh when no tool is on PATH"
+assert_eq "1 ssh not found in PATH; apk add openssh-client" "$rc $CONFIG_ERR" \
+	"config_ok names ssh when no tool is on PATH"

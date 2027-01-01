@@ -238,18 +238,33 @@ contains_space() {
 	return 1
 }
 
+# missing_tool: the first of the tools fvunlock runs that is not on PATH,
+# in MISSING_TOOL, with the OpenWrt package that brings it in
+# MISSING_PACKAGE; both are empty when they are all there. Returns 1 when
+# a tool is missing.
+missing_tool() {
+	local tool
+	for tool in ssh:openssh-client sshpass:sshpass \
+		ssh-keyscan:openssh-client-utils ssh-keygen:openssh-keygen; do
+		command -v "${tool%%:*}" >/dev/null 2>&1 || {
+			MISSING_TOOL=${tool%%:*}
+			MISSING_PACKAGE=${tool#*:}
+			return 1
+		}
+	done
+	MISSING_TOOL=
+	MISSING_PACKAGE=
+}
+
 # config_ok: 0 when every setting and tool the daemon needs is there, else
 # 1 with the reason in CONFIG_ERR. On success host, user, password_file and
 # hostkey_file are left set for the caller.
 config_ok() {
-	local tool
 	CONFIG_ERR=
-	for tool in ssh sshpass ssh-keyscan ssh-keygen; do
-		command -v "$tool" >/dev/null 2>&1 || {
-			CONFIG_ERR="$tool not found in PATH"
-			return 1
-		}
-	done
+	missing_tool || {
+		CONFIG_ERR="$MISSING_TOOL not found in PATH; apk add $MISSING_PACKAGE"
+		return 1
+	}
 	host=$(get_opt host '')
 	user=$(get_opt user '')
 	password_file=$(get_opt password_file /etc/fvunlock/password)
