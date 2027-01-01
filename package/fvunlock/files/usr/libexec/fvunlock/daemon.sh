@@ -32,6 +32,17 @@ set_state() {
 # for its password", so the count of inconclusive attempts in a row starts
 # over. No password is ever sent from here.
 handle_probe() {
+	# After an unlock, UP is the event waited for; past boot_timeout it is
+	# given up on, once.
+	if [ "$(state_get await_up)" = 1 ]; then
+		if [ "$1" = UP ]; then
+			state_set await_up ''
+			log_info "state_up: host=$host"
+		elif [ "$(now)" -ge "$(( $(counter_get last_unlock 0) + $(get_num boot_timeout 300) ))" ]; then
+			state_set await_up ''
+			log_warn "boot_timeout: waited=$(get_num boot_timeout 300)s host=$host"
+		fi
+	fi
 	counter_set inconsecutive 0
 	[ -n "$PROBE_LIST" ] && state_set last_list "$PROBE_LIST"
 	case "$1" in
@@ -57,11 +68,46 @@ handle_probe() {
 	return 0
 }
 
-# handle_locked: the Mac advertises a password prompt. The unlock path is
-# added on top of this in the next step; for now it is only watched.
+# handle_locked: the Mac advertises a password prompt: the pre-boot server,
+# or a booted Mac without its drop-in. One attempt, once the limits and the
+# backoff allow it; the outcome decides where to go. unlock_once recorded
+# the attempt and logged its event before returning.
 handle_locked() {
-	set_state LOCKED
+	local outcome
+	# The Mac is at pre-boot again, whatever an earlier unlock promised.
+	state_set await_up ''
+	if is_failed; then
+		set_state FAILED
+		NEXT_SLEEP=$(get_num heartbeat 60)
+		return 0
+	fi
+	if [ "$(now)" -lt "$(counter_get next_try 0)" ]; then
+		set_state LOCKED
+		NEXT_SLEEP=$(get_num poll_interval 10)
+		return 0
+	fi
+	set_state UNLOCKING
+	unlock_once
+	outcome=$ATTEMPT_OUTCOME
+	case "$outcome" in
+	UNLOCKED)
+		# The disk is unlocked; give the Mac time before probing it again,
+		# then look at once (the loop adds no further sleep).
+		state_set await_up 1
+		set_state POST_UNLOCK_WAIT
+		sleep_for "$(get_num post_unlock_wait 120)"
+		NEXT_SLEEP=0
+		return 0
+		;;
+	BUSY)
+		# Another process (fvunlock unlock) has the attempt; it is logged.
+		;;
+	*)
+		if is_failed; then set_state FAILED; else set_state LOCKED; fi
+		;;
+	esac
 	NEXT_SLEEP=$(get_num poll_interval 10)
+	return 0
 }
 
 # on_term: procd stopping the service, or the harness: let go at once.
