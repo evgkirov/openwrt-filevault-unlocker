@@ -1,0 +1,151 @@
+#!/bin/sh
+# Integration scenarios for fvunlock: the package's shell code runs in an
+# Alpine "router" container with the real OpenSSH client and sshpass,
+# against the paramiko "fake Mac", both in Docker Compose. Nothing here
+# touches a real router or a real Mac.
+#
+#   sh tests/run.sh              every scenario, in order
+#   sh tests/run.sh NAME...      the named scenarios
+#   sh tests/run.sh down         stop and remove the containers
+#
+# Containers stay up after a run, so a scenario can be rerun on its own.
+# Every scenario starts from the pristine test.conf, password and
+# known_hosts, and from a reset fake.
+
+cd "$(dirname "$0")" || exit 2
+TESTS_DIR=$PWD
+. ./lib.sh
+
+RUNTIME=$TESTS_DIR/.runtime
+ETC=$RUNTIME/etc-fvunlock
+SCENARIOS="fake_lists fake_unlock_output"
+
+# --- checks ---------------------------------------------------------------
+# Each runs inside a scenario's subshell; a failed one ends the scenario.
+fail() {
+	echo "  FAIL $*" >&2
+	exit 1
+}
+expect_contains() {	# HAYSTACK NEEDLE NAME
+	case "$1" in
+	*"$2"*) echo "  ok $3" ;;
+	*) fail "$3: expected '$1' to contain '$2'" ;;
+	esac
+}
+expect_lacks() {	# HAYSTACK NEEDLE NAME
+	case "$1" in
+	*"$2"*) fail "$3: expected '$1' not to contain '$2'" ;;
+	*) echo "  ok $3" ;;
+	esac
+}
+expect_eq() {	# ACTUAL EXPECTED NAME
+	[ "$1" = "$2" ] && echo "  ok $3" || fail "$3: expected '$2', got '$1'"
+}
+expect_le() {	# VALUE LIMIT NAME
+	[ "$1" -le "$2" ] && echo "  ok $3" || fail "$3: expected at most $2, got $1"
+}
+
+# --- setup ----------------------------------------------------------------
+restore_files() {
+	mkdir -p "$ETC"
+	cp router/test.conf "$ETC/test.conf"
+	cp router/password "$ETC/password"
+	cp "$RUNTIME/known_hosts.master" "$ETC/known_hosts"
+	chmod 600 "$ETC"/*
+}
+
+prepare() {
+	compose up -d --build || exit 1
+	# The fake's pinned host key is baked into its image: read it once.
+	printf 'fake %s\n' "$(compose exec -T fake cat /keys/host.pub)" > "$RUNTIME/known_hosts.master"
+	restore_files
+	n=0
+	until curl -fsS "http://$API/stats" > /dev/null 2>&1; do
+		n=$((n + 1))
+		[ "$n" -lt 40 ] || {
+			echo "the fake's control API did not come up" >&2
+			compose logs --no-log-prefix fake | tail -n 20 >&2
+			exit 1
+		}
+		sleep 0.5
+	done
+}
+
+# --- the probe and the attempt, by hand -----------------------------------
+# Exactly what probe.sh and unlock.sh run, against the fake.
+
+PROBE='ssh -F /dev/null -N -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/fvunlock/known_hosts -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 -o PubkeyAuthentication=no -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o ConnectTimeout=5 -o ConnectionAttempts=1 -o UpdateHostKeys=no -o ControlMaster=no -o ControlPath=none -o LogLevel=ERROR unlockuser@fake 2>&1'
+
+ATTEMPT='. /pkg/usr/libexec/fvunlock/common.sh && . /pkg/usr/libexec/fvunlock/probe.sh && . /pkg/usr/libexec/fvunlock/unlock.sh && host=fake user=unlockuser password_file=/etc/fvunlock/password hostkey_file=/etc/fvunlock/known_hosts && unlock_run; echo "outcome=$ATTEMPT_OUTCOME"'
+
+# What the real client reads out of the fake's refusal, mode by mode.
+scenario_fake_lists() {
+	set_mode booted
+	expect_contains "$(router_sh "$PROBE")" "Permission denied (keyboard-interactive)." \
+		"booted: the marker list"
+	set_mode preboot
+	expect_contains "$(router_sh "$PROBE")" \
+		"Permission denied (publickey,password,keyboard-interactive)." \
+		"preboot: the default list"
+	set_mode unknown-key
+	expect_contains "$(router_sh "$PROBE")" "Host key verification failed." \
+		"unknown-key: refused before any prompt"
+	set_mode closed
+	sleep 1
+	expect_contains "$(router_sh "$PROBE")" "Connection refused" "closed: nothing listens"
+}
+
+# What the real client, fed by the real sshpass, gets out of an attempt.
+scenario_fake_unlock_output() {
+	set_mode preboot
+	sleep 1
+	out=$(router_sh "$ATTEMPT" 2>&1)
+	expect_contains "$out" "System successfully unlocked." "preboot: the unlock message"
+	expect_contains "$out" "outcome=UNLOCKED" "preboot: UNLOCKED"
+	sleep 3	# the fake finishes booting
+	set_mode preboot-drop
+	sleep 1
+	out=$(router_sh "$ATTEMPT" 2>&1)
+	expect_contains "$out" "Password:" "preboot-drop: the prompt was seen"
+	expect_lacks "$out" "successfully" "preboot-drop: no unlock message"
+	expect_contains "$out" "outcome=INCONCLUSIVE" "preboot-drop: INCONCLUSIVE"
+	set_mode preboot-hang
+	sleep 1
+	start=$(date +%s)
+	out=$(router_sh "$ATTEMPT" 2>&1)
+	elapsed=$(( $(date +%s) - start ))
+	expect_contains "$out" "outcome=INCONCLUSIVE" "preboot-hang: INCONCLUSIVE"
+	expect_le "$elapsed" 8 "preboot-hang: unlock_timeout ends the hang (took ${elapsed}s)"
+}
+
+# --- runner ---------------------------------------------------------------
+if [ "${1:-}" = down ]; then
+	compose down -v
+	exit 0
+fi
+
+mkdir -p "$RUNTIME"
+prepare
+
+[ $# -gt 0 ] || set -- $SCENARIOS
+for name in "$@"; do
+	type "scenario_$name" > /dev/null 2>&1 || {
+		echo "no scenario named $name" >&2
+		exit 2
+	}
+	echo "-- $name"
+	restore_files
+	reset_stats
+	set_mode booted
+	if ( "scenario_$name" ); then
+		echo "ok $name"
+	else
+		echo "FAIL $name"
+		echo "--- last router log lines:" >&2
+		router_log | tail -n 40 >&2
+		echo "containers are still up; stop them with: sh tests/run.sh down" >&2
+		exit 1
+	fi
+done
+
+echo "all scenarios passed; containers are still up, stop them with: sh tests/run.sh down"

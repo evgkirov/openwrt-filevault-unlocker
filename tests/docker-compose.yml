@@ -1,0 +1,27 @@
+# The test lab: a paramiko "fake Mac" and an Alpine "router" running the
+# package's shell code straight from the working tree.
+services:
+  fake:
+    build: ./fake-preboot-sshd
+    environment:
+      FAKE_PASSWORD: "P@ss w0rd[1].*"
+      FAKE_USER: unlockuser
+    ports:
+      - "127.0.0.1:18080:8080"
+
+  router:
+    build: ./router
+    environment:
+      FVUNLOCK_CONF: /etc/fvunlock/test.conf
+      FVUNLOCK_STATE_DIR: /var/run/fvunlock
+    volumes:
+      - ../package/fvunlock/files:/pkg:ro
+      - ./.runtime/etc-fvunlock:/etc/fvunlock
+    depends_on:
+      - fake
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
