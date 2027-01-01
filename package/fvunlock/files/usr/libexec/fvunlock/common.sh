@@ -90,13 +90,23 @@ log_masked() {
 }
 
 # log_debug OUTPUT: with debug=1, every line of OUTPUT, masked, as its own
-# "ssh: <line>" info line. Silent otherwise.
+# "ssh: <line>" info line, on stderr: the attempt runs inside a captured
+# substitution, and this way its debug lines still reach the log.
 log_debug() {
 	local line
 	[ "$(get_opt debug 0)" = 1 ] || return 0
 	log_masked "$1" "$(get_opt password_file '')" | while IFS= read -r line; do
-		log_info "ssh: $line"
+		printf 'fvunlock: info ssh: %s\n' "$line" >&2
 	done
+}
+
+# log_once LINE: log_err LINE, unless it is the last line log_once wrote.
+# The daemon repeats a probe every few seconds; an error that is still
+# there should fill the log once per occurrence, not once per probe.
+log_once() {
+	[ "$(state_get last_event)" = "$1" ] && return 0
+	log_err "$1"
+	state_set last_event "$1"
 }
 
 # --- state ----------------------------------------------------------------

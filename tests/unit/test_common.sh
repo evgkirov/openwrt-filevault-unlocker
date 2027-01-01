@@ -38,6 +38,15 @@ log_err "state_failed: reason=refused" > "$WORK/t/out" 2> "$WORK/t/err"
 assert_eq "out='' err='fvunlock: err state_failed: reason=refused'" \
 	"out='$(cat "$WORK/t/out")' err='$(cat "$WORK/t/err")'" \
 	"log_err writes to stderr only"
+log_once "unknown_hostkey: seen=x" > "$WORK/t/out" 2> "$WORK/t/err"
+assert_eq "out='' err='fvunlock: err unknown_hostkey: seen=x'" \
+	"out='$(cat "$WORK/t/out")' err='$(cat "$WORK/t/err")'" "log_once writes a line that is new"
+log_once "unknown_hostkey: seen=x" > "$WORK/t/out" 2> "$WORK/t/err"
+assert_eq "out='' err=''" "out='$(cat "$WORK/t/out")' err='$(cat "$WORK/t/err")'" \
+	"log_once stays silent for the same line again"
+log_once "unexpected_auth_methods: list=x" > "$WORK/t/out" 2> "$WORK/t/err"
+assert_eq "out='' err='fvunlock: err unexpected_auth_methods: list=x'" \
+	"out='$(cat "$WORK/t/out")' err='$(cat "$WORK/t/err")'" "log_once writes a line that differs"
 
 echo "-- log_masked, log_debug"
 test_begin
@@ -62,10 +71,9 @@ assert_eq "out='' err=''" "out='$(cat "$WORK/t/out")' err='$(cat "$WORK/t/err")'
 	"log_debug is silent unless debug=1"
 t_conf "password_file=$WORK/t/password" debug=1
 log_debug "$(printf 'pw is a.b*c[d]\nsecond line')" > "$WORK/t/out" 2> "$WORK/t/err"
-assert_eq "out='fvunlock: info ssh: pw is ***
-fvunlock: info ssh: second line' err=''" \
-	"out='$(cat "$WORK/t/out")' err='$(cat "$WORK/t/err")'" \
-	"log_debug logs each masked line when debug=1"
+assert_eq "out='' err='fvunlock: info ssh: pw is ***
+fvunlock: info ssh: second line'" "out='$(cat "$WORK/t/out")' err='$(cat "$WORK/t/err")'" \
+	"log_debug logs each masked line to stderr when debug=1"
 
 echo "-- state, counters"
 test_begin

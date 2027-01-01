@@ -8,6 +8,21 @@
 #
 # Expects host, user and hostkey_file set (config_ok does that).
 
+# shows_hostkey_failure TEXT: 0 when TEXT is how the OpenSSH client reports
+# a host key that is not the pinned one. The first two are the well-known
+# messages; the others are what it prints at LogLevel=ERROR, where the
+# banner is suppressed, so a probe sees them instead.
+shows_hostkey_failure() {
+	case "$1" in
+	*'Host key verification failed'* | *'REMOTE HOST IDENTIFICATION HAS CHANGED'* \
+		| *'host key for '*' has changed'*'requested strict checking'* \
+		| *"No "*" host key is known"*'requested strict checking'*)
+		return 0
+		;;
+	esac
+	return 1
+}
+
 # classify_probe_output TEXT: TEXT is the combined output of the probe
 # command. The result is printed and left in PROBE_RESULT; the advertised
 # method list is left in PROBE_LIST (empty when none was advertised).
@@ -23,13 +38,13 @@
 classify_probe_output() {
 	PROBE_LIST=
 	PROBE_RESULT=DOWN
-	case "$1" in
-	# The host key first: nothing else matters, and no password goes out.
-	*'Host key verification failed'* | *'REMOTE HOST IDENTIFICATION HAS CHANGED'* \
-		| *'host key for '*' has changed'*'requested strict checking'* \
-		| *"No "*" host key is known"*'requested strict checking'*)
+	if shows_hostkey_failure "$1"; then
+		# The host key first: nothing else matters, and no password goes out.
 		PROBE_RESULT=UNKNOWN_KEY
-		;;
+		printf '%s\n' "$PROBE_RESULT"
+		return 0
+	fi
+	case "$1" in
 	*'Permission denied ('*')'*)
 		PROBE_LIST=${1#*Permission denied (}
 		PROBE_LIST=${PROBE_LIST%%)*}
