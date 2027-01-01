@@ -7,6 +7,12 @@ prints it.
 
 ## Unreleased
 
+### Added
+
+- `AGENTS.md`: guidance for AI agents working in the repository — the
+  commands, the owner's rules (English only, a changelog entry for every
+  change) and the places a change reaches beyond its file.
+
 ## 0.1.1-r1 - 2027-01-01
 
 ### Added
