@@ -124,10 +124,21 @@ EOF
 
 sudo sshd -t                          # no output: the configuration is valid
 sudo sshd -T -C user="$FVUSER" | grep -Ei '^(authenticationmethods|kbdinteractiveauthentication|forcecommand)'
-#   must show: authenticationmethods keyboard-interactive
-#              kbdinteractiveauthentication yes
-#              forcecommand /usr/bin/false
 ```
+
+It must print these three lines — in this order, with these capital
+letters, which are how macOS's `sshd -T` names its directives (the grep
+is case-insensitive, so it finds them either way):
+
+```
+KbdInteractiveAuthentication yes
+ForceCommand /usr/bin/false
+AuthenticationMethods keyboard-interactive
+```
+
+`AuthenticationMethods any` and no `ForceCommand` line mean the `Match`
+did not apply: `$FVUSER` is unset in that shell (a new terminal — set it
+again) or the drop-in was not saved.
 
 What each line is for:
 
