@@ -19,17 +19,19 @@ does not match the Makefile.
 - Push to any branch: unit and integration tests, in CI.
 - Tag `v*`: the tests, then the apk from `scripts/build-package.sh`, then
   a GitHub Release with the apk and its `.sha256`.
+- `CHANGELOG.md` is the record of what changed: the skill writes each
+  release's section, the workflow publishes it as the release's body.
 - A skill that does the whole release: asks what to bump (patch, minor,
-  major — with a recommendation), drafts the notes, bumps, commits,
-  pushes, waits for green tests, tags, pushes the tag, verifies the
-  release.
+  major — with a recommendation), drafts the changelog entry, bumps,
+  commits, pushes, waits for green tests, tags, pushes the tag, verifies
+  the release.
 - A tag that disagrees with the Makefile produces no release.
 
 ## Non-goals
 
 - Building the apk on the user's machine as part of a release.
-- A CHANGELOG file; LuCI; signing the apk (`apk add --allow-untrusted`
-  stays the install path).
+- LuCI; signing the apk (`apk add --allow-untrusted` stays the install
+  path).
 - Targets other than `ramips/mt7621` on OpenWrt 25.12.
 
 ## Anti-goals
@@ -48,6 +50,9 @@ does not match the Makefile.
 - The version lives in `package/fvunlock/Makefile` (`PKG_VERSION:=0.1.0`,
   `PKG_RELEASE:=2` → `fvunlock-0.1.0-r2.apk`). The tag is
   `v<PKG_VERSION>-r<PKG_RELEASE>`.
+- `CHANGELOG.md` is in the Keep a Changelog form; a section's heading is
+  `## <version>-r<release> - <date>`, so the section for a tag is found
+  by its name.
 - The README names the current version in several places, next to
   historical mentions ("upgraded from `0.1.0-r1`") that must stay.
 - `gh` on the user's machine is a 1Password `op cli` wrapper that answers
@@ -79,10 +84,10 @@ you: "release fvunlock" / @release
  0. skill: gh auth status passes, or it stops here, nothing pushed
  1. skill: on main, clean tree, nothing unpushed; reads the version
  2. skill shows one card: the bump options with a recommendation,
-    and a draft of the notes           ← the only stop: ok / edits
- 3. skill: Makefile and README, commit "release: 0.1.1-r1", push
+    and a draft of the changelog entry   ← the only stop: ok / edits
+ 3. skill: Makefile, CHANGELOG and README, commit "release: 0.1.1-r1", push
  4. Actions ci.yml: unit + integration   red → the skill stops, no tag
- 5. skill: annotated tag v0.1.1-r1 (the notes are its message), push
+ 5. skill: annotated tag v0.1.1-r1, push
  6. Actions release.yml: tests again → tag == Makefile → build-package.sh
     → release with the apk and its .sha256
  7. skill: waits, sees the apk attached, prints the URL
@@ -99,7 +104,7 @@ What to bump?
     major      1.0.0-r1
     -r only    0.1.0-r3   the package's files did not change
 
-Release notes (draft):
+CHANGELOG entry (draft):
     ...
 ok / edits?
 ```
@@ -111,8 +116,10 @@ ok / edits?
   format, behaviour on the router, steps on the Mac) → major, but minor
   until 1.0. The reason is one line next to it. Only docs, tests or CI
   changed → the skill recommends not releasing.
-- The notes are drafted by the agent, in English, in the README's voice:
-  what changed, and what someone upgrading should do.
+- The entry is a `CHANGELOG.md` section in the Keep a Changelog form
+  (Added, Changed, Fixed, …), drafted by the agent in English, in the
+  README's voice: what changed, and what someone upgrading should do.
+  Anything under Unreleased becomes part of it.
 - If the Makefile's version has no tag yet (an earlier attempt stopped
   after the bump), the skill offers to continue from there instead of
   bumping again.
@@ -124,20 +131,23 @@ ok / edits?
    `v<PKG_VERSION>-r<PKG_RELEASE>`, or the job fails before building.
 3. `scripts/build-package.sh` → `bin/fvunlock-<version>-r<release>.apk`,
    and its `.sha256` beside it.
-4. `gh release create`: the tag as the title, the annotated tag's
-   message as the body; a lightweight tag gets GitHub's generated notes;
-   the apk and the `.sha256` attached.
+4. `gh release create`: the tag as the title; the body is the CHANGELOG's
+   section for the tag — no section, and GitHub's generated notes stand
+   in, with a warning in the job log; the apk and the `.sha256` attached.
 
 ### One-time: the README
 
 "Building the package" gets the alternative: download the apk from the
-repository's Releases. Afterwards the skill keeps the places that name
-the current version up to date; historical mentions stay.
+repository's Releases. "States, events, limitations" gets a line pointing
+at `CHANGELOG.md` for what changed. Afterwards the skill keeps the places
+that name the current version up to date; historical mentions stay.
 
 ## Calls made here
 
-- The notes are written by the agent and confirmed once, in the card;
-  they travel as the annotated tag's message.
+- The notes live in `CHANGELOG.md`, not in the tag's message; the agent
+  writes the entry and you confirm it once, in the card. The file starts
+  with `0.1.0-r1`, `0.1.0-r2` and an Unreleased section, written from the
+  git history.
 - `ci.yml` runs on pushes to all branches only; no `pull_request`
   trigger, so a branch is not tested twice.
 - The fourth bump option, `-r only`, and the rules of the recommendation.
@@ -153,9 +163,9 @@ the current version up to date; historical mentions stay.
 ## Left to the builder
 
 - Workflow details: `permissions`, `concurrency`, `actions/cache` for
-  `.build-cache/`, `fetch-depth` for reading the tag's annotation, the
-  exact `gh release create` call, the Compose `down` after the
-  integration job.
+  `.build-cache/`, `fetch-depth`, the extraction of the CHANGELOG's
+  section for the tag, the exact `gh release create` call, the Compose
+  `down` after the integration job.
 - How the skill waits for a run and finds the runs of the release
   commit (`gh run list --commit`, `gh run watch`).
 - The skill's wording; the commit message `release: <version>-r<release>`.
