@@ -121,6 +121,16 @@ class State:
                 self.lock.wait(remaining)
             return True
 
+    def wait_port_closed(self, timeout=5):
+        deadline = time.monotonic() + timeout
+        with self.lock:
+            while self.port_open:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self.lock.wait(remaining)
+            return True
+
     def count(self, password, user):
         """Count a received password under the mode it arrived in."""
         with self.lock:
@@ -322,9 +332,12 @@ class Control(BaseHTTPRequestHandler):
             STATE.set_mode(mode)
             log("mode %s" % mode)
             # Answer only once the port matches the mode: into a listening
-            # mode, the SSH socket must be there for whoever connects next.
+            # mode, the SSH socket must be there for whoever connects next;
+            # into closed, it must be gone.
             if STATE.listening():
                 STATE.wait_port_open()
+            else:
+                STATE.wait_port_closed()
             self.reply(200, {"mode": mode})
         else:
             self.reply(404, {"error": "unknown path"})
