@@ -16,7 +16,9 @@ set -eu
 cd "$(dirname "$0")/.."
 
 SDK_VERSION=${SDK_VERSION:-25.12.7}
-TARGET_DIR="https://downloads.openwrt.org/releases/$SDK_VERSION/targets/ramips/mt7621"
+# The official downloads.openwrt.org crawled below 100 KB/s from CI; this
+# Cloudflare-backed OpenWrt mirror serves the same tree.
+TARGET_DIR="https://mirrors.cicku.me/openwrt/releases/$SDK_VERSION/targets/ramips/mt7621"
 CACHE=.build-cache
 IMAGE=fvunlock-sdk-builder
 
