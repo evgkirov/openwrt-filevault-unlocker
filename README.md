@@ -76,7 +76,7 @@ unlocks the disk for that one boot.
 
 ## Building the package
 
-On the machine with Docker, from the repository root:
+Every release is on the repository's [Releases](https://github.com/evgkirov/openwrt-filevault-unlocker/releases) page — `fvunlock-<version>-r<release>.apk` and its `.sha256`, built by GitHub Actions from the tag of the same name. To build it yourself instead, on the machine with Docker, from the repository root:
 
 ```sh
 ./scripts/build-package.sh
@@ -348,6 +348,7 @@ fixing the password) starts it over.
   once.
 - Why ash and not Go, why a password file, why no notifications:
   [docs/decision.md](docs/decision.md).
+- What changed, release by release: [CHANGELOG.md](CHANGELOG.md).
 
 ## License and credit
 

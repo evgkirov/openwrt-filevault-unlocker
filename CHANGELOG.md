@@ -7,6 +7,14 @@ prints it.
 
 ## Unreleased
 
+### Added
+
+- GitHub Actions: the unit and integration tests run on every push, and
+  every `v*` tag becomes a GitHub Release with
+  `fvunlock-<version>-r<release>.apk` and its `.sha256`. The project skill
+  `@release` prepares a release end to end: the version bump, the
+  changelog entry, the release commit and the tag.
+
 ### Fixed
 
 - `fvunlock setup` and `fvunlock scan-hostkey` check for the four tools
