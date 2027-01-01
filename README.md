@@ -233,15 +233,17 @@ last_list=keyboard-interactive
 hint=logread -e fvunlock
 ```
 
-and the log shows the Mac recognized and left alone:
+and the log shows the Mac recognized and left alone — one line:
 
 ```
-fvunlock: info state: BOOTING (was -)
-fvunlock: info state: UP (was BOOTING)
+fvunlock: info state: UP (was -)
 ```
 
-(`state=` cycles DOWN → BOOTING → UP while the Mac boots; the
-`fvunlock: info probe: result=…` lines appear with `debug '1'`.)
+(`was -` is the daemon's state before its first probe. If the Mac is
+mid-boot or off when the daemon starts, the first line reads
+`state: BOOTING (was -)` or `state: DOWN (was -)` instead, and follows
+the Mac up; the `fvunlock: info probe: result=…` lines appear with
+`debug '1'`.)
 
 ## Before the first real test
 

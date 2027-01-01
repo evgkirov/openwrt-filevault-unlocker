@@ -278,10 +278,10 @@ cmd_setup() {
 		;;
 	esac
 
-	# The service starts only with enabled=1, and the package ships 0 so
-	# that nothing runs before this setup is done. It is set here, after
-	# every check passed: a setup that stopped along the way leaves the
-	# service off, across a reboot as well.
+	# Nothing runs before the service is enabled — by this setup, or by
+	# /etc/init.d/fvunlock enable — so a setup that stopped along the way
+	# leaves it off, across a reboot as well. enabled=1 is set here, after
+	# every check passed, right before the service is enabled.
 	conf_set enabled 1 || { log_err "setup: cannot write the configuration"; return 1; }
 	if [ -x /etc/init.d/fvunlock ]; then
 		if /etc/init.d/fvunlock enable && /etc/init.d/fvunlock start; then
