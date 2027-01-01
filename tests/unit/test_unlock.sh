@@ -41,6 +41,26 @@ t_attempt "Host key verification failed." NOT_SENT 1 "a host key failure sends n
 t_attempt "ssh-ed25519 host key for 192.168.1.10 has changed and you have requested strict checking." \
 	NOT_SENT 1 "the strict-checking message sends nothing and is flagged"
 
+# The pre-boot banner, exactly as the owner's Mac prints it (seen by hand
+# over ssh, macOS 26): three wrapped lines that mention "password" and
+# "successfully unlocked" with a line break inside it. None of that is a
+# marker: the classifier must keep reading only its own texts.
+real_banner=$(printf 'This system is locked. To unlock it, use a local\naccount name and password. Once successfully\nunlocked, you will be able to connect normally.')
+t_attempt "$(printf '%s\r\n(unlockuser@192.168.1.10) Password: System successfully unlocked.\nYou may now use SSH to authenticate normally.\r\nConnection to 192.168.1.10 closed by remote host.' "$real_banner")" \
+	UNLOCKED "" "the real banner before the unlock message still makes UNLOCKED"
+t_attempt "$(printf '%s\r\n(unlockuser@192.168.1.10) Password: Permission denied, please try again.\r\nunlockuser@192.168.1.10: Permission denied (keyboard-interactive).' "$real_banner")" \
+	REFUSED "" "the real banner before a refusal still makes REFUSED"
+t_attempt "$(printf '%s\r\n(unlockuser@192.168.1.10) Password: Connection closed by 192.168.1.10 port 22' "$real_banner")" \
+	INCONCLUSIVE "" "the real banner before a close still makes INCONCLUSIVE"
+t_attempt "$(printf '%s\r\nssh: connect to host 192.168.1.10 port 22: Connection refused' "$real_banner")" \
+	NOT_SENT "" "the real banner alone makes nothing sent"
+# The other real ending, observed on the owner's Mac (macOS 26): after the
+# unlock text the connection goes silent - by hand it takes a Ctrl-C, the
+# daemon's timeout ends it. The text is already in the output, so the
+# outcome does not depend on how the connection ended.
+t_attempt "$(printf '%s\r\n(unlockuser@192.168.1.10) Password: System successfully unlocked.\nYou may now use SSH to authenticate normally.\r\nTerminated' "$real_banner")" \
+	UNLOCKED "" "silence after the unlock text, ended by the timeout, is still UNLOCKED"
+
 # t_counters: the attempt bookkeeping as one string.
 t_counters() {
 	printf 'attempts=%s inconsecutive=%s backoff=%s reason=%s' \

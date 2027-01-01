@@ -154,14 +154,20 @@ time timeout 60 sshpass -v -f /etc/fvunlock/password ssh -F /dev/null -N \
     -o ClearAllForwardings=yes unlockuser@192.168.1.10
 ```
 
-Expected: `System successfully unlocked.`, then
-`Connection to 192.168.1.10 closed by remote host.` (or a reset/hang
-that `timeout` ends). How the connection ended is exactly what the
-daemon classifies, so record it.
+Expected: `System successfully unlocked.`, then the connection ends —
+cleanly (`Connection to 192.168.1.10 closed by remote host.`), by a
+reset, or by silence. The silent ending is the one this Mac actually
+shows: confirmed by hand over ssh before Stage 1, the connection just
+sits there after the unlock text and a hand run needs Ctrl-C (the
+daemon's `timeout` ends it instead). The unlock text is what the
+classifier reads; how the connection ended changes nothing. Record it
+anyway.
 
 Then, still on the router, time how long the Mac takes from that
 attempt to a probe showing the booted marker (the first command again,
 polled by hand or with `fvunlock status` once the daemon is installed):
+with the silent ending, count `unlock_timeout` (60 s) into the
+attempt's own elapsed time.
 
 Findings (paste here):
 

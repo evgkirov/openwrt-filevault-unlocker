@@ -140,6 +140,9 @@ timeout 60 sshpass -v -f /etc/fvunlock/password ssh -F /dev/null -N \
 At pre-boot with the right password it ends with:
 
 ```
+This system is locked. To unlock it, use a local
+account name and password. Once successfully
+unlocked, you will be able to connect normally.
 SSHPASS: searching for password prompt using match "assword"
 SSHPASS: read: (unlockuser@192.168.1.10) Password:
 SSHPASS: detected prompt. Sending password.
@@ -147,6 +150,14 @@ System successfully unlocked.
 You may now use SSH to authenticate normally.
 Connection to 192.168.1.10 closed by remote host.
 ```
+
+How it goes on after the unlock text depends on the network: a clean
+close (as above), a reset — or silence, in which case Ctrl-C ends a run
+by hand and `unlock_timeout` ends it for the daemon. All three mean the
+same thing: the password was accepted, the Mac is booting. (Exactly
+where the banner lines land among the sshpass lines depends on how the
+streams interleave; the daemon masks and logs every line it sees, and
+only its own markers matter.)
 
 A wrong password ends with `Permission denied
 (publickey,password,keyboard-interactive).` — that is one spent attempt

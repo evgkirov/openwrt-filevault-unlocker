@@ -23,6 +23,11 @@ t_probe "unlockuser@mac: Permission denied (publickey,keyboard-interactive)." \
 	UNMARKED "publickey,keyboard-interactive" "a list without password is unmarked software"
 t_probe "unlockuser@mac: Permission denied (publickey)." \
 	UNMARKED "publickey" "a list of only publickey is unmarked software"
+# The real pre-boot banner (the owner's Mac, macOS 26) in front of the
+# refusal: the word "password" in it must not be mistaken for the list.
+t_probe "$(printf 'This system is locked. To unlock it, use a local\naccount name and password. Once successfully\nunlocked, you will be able to connect normally.\r\nunlockuser@192.168.1.10: Permission denied (publickey,password,keyboard-interactive).')" \
+	LOCKED "publickey,password,keyboard-interactive" \
+	"the real banner in front of the pre-boot refusal still reads the list"
 t_probe "Host key verification failed." UNKNOWN_KEY "" "a host key that is not the pinned one"
 t_probe "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @" UNKNOWN_KEY "" \
 	"the changed-host-key banner"
