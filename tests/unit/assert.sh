@@ -58,6 +58,36 @@ t_conf() {
 	done
 }
 
+# t_ready: a configured daemon on a clean slate: stubs on PATH, a password
+# file with "S3cret pw", a host key file, host 192.168.1.10, user
+# unlockuser, defaults for everything else. Leaves $WORK/t as STUB_DIR.
+t_ready() {
+	test_begin
+	stub_tools
+	STUB_DIR="$WORK/t"
+	export STUB_DIR
+	printf 'S3cret pw\n' > "$WORK/t/password"
+	printf 'fake ssh-ed25519 AAAAC3Nz\n' > "$WORK/t/known_hosts"
+	t_conf host=192.168.1.10 user=unlockuser "password_file=$WORK/t/password" \
+		"hostkey_file=$WORK/t/known_hosts"
+	config_ok
+}
+
+# t_sshpass_stub: a stand-in for sshpass on PATH that records its arguments
+# in $STUB_DIR/sshpass.args, prints $FAKE_SSH_OUT and then, when
+# $FAKE_SSH_SLEEP is set, hangs for that long (in place, so that killing it
+# is killing the hang).
+t_sshpass_stub() {
+	cat > "$STUB_DIR/bin/sshpass" <<'EOF'
+#!/bin/sh
+echo "$@" > "$STUB_DIR/sshpass.args"
+printf '%s\n' "$FAKE_SSH_OUT"
+[ -n "${FAKE_SSH_SLEEP:-}" ] && exec sleep "$FAKE_SSH_SLEEP"
+exit "${FAKE_SSH_RC:-0}"
+EOF
+	chmod +x "$STUB_DIR/bin/sshpass"
+}
+
 # load_module NAME: source the product module NAME.sh from the package. A
 # module that does not exist yet is reported; the tests that need it then
 # fail on "not found" instead of aborting the runner.

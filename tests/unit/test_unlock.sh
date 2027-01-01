@@ -48,36 +48,7 @@ t_counters() {
 		"$(counter_get backoff none)" "$(counter_get reason none)"
 }
 
-# t_ready NAME: a configured, unlocked, fresh daemon: stubs on PATH, a
-# password file with "S3cret pw", a host key file, defaults for the rest.
-t_ready() {
-	test_begin
-	stub_tools
-	STUB_DIR="$WORK/t"
-	export STUB_DIR
-	printf 'S3cret pw\n' > "$WORK/t/password"
-	printf 'fake ssh-ed25519 AAAAC3Nz\n' > "$WORK/t/known_hosts"
-	t_conf host=192.168.1.10 user=unlockuser "password_file=$WORK/t/password" \
-		"hostkey_file=$WORK/t/known_hosts"
-	config_ok
-}
-
-# t_sshpass_stub: a stand-in for sshpass on PATH that records its arguments
-# in $STUB_DIR/sshpass.args, prints $FAKE_SSH_OUT and then, when
-# $FAKE_SSH_SLEEP is set, hangs for that long (in place, so that killing it
-# is killing the hang).
-t_sshpass_stub() {
-	cat > "$STUB_DIR/bin/sshpass" <<'EOF'
-#!/bin/sh
-echo "$@" > "$STUB_DIR/sshpass.args"
-printf '%s\n' "$FAKE_SSH_OUT"
-[ -n "${FAKE_SSH_SLEEP:-}" ] && exec sleep "$FAKE_SSH_SLEEP"
-exit "${FAKE_SSH_RC:-0}"
-EOF
-	chmod +x "$STUB_DIR/bin/sshpass"
-}
-
-# t_logged CMD...: run the recorder with stdout and stderr captured, then
+# t_record CMD...: run the recorder with stdout and stderr captured, then
 # compare both in one assertion.
 t_record() {
 	local name=$1 outcome=$2 expected=$3

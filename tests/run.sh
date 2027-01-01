@@ -18,7 +18,7 @@ TESTS_DIR=$PWD
 
 RUNTIME=$TESTS_DIR/.runtime
 ETC=$RUNTIME/etc-fvunlock
-SCENARIOS="fake_lists fake_unlock_output"
+SCENARIOS="fake_lists fake_unlock_output booted_no_password down_no_attempt closed_is_booting unknown_key_no_password unmarked_no_password config_error_recovers"
 
 # --- checks ---------------------------------------------------------------
 # Each runs inside a scenario's subshell; a failed one ends the scenario.
@@ -118,6 +118,64 @@ scenario_fake_unlock_output() {
 	expect_le "$elapsed" 8 "preboot-hang: unlock_timeout ends the hang (took ${elapsed}s)"
 }
 
+# --- the daemon: what the probe makes of the Mac ---------------------------
+# Every scenario starts the daemon on a fresh router (restart_router) and
+# expects no password unless the Mac is positively at pre-boot.
+
+scenario_booted_no_password() {
+	set_mode booted
+	restart_router
+	wait_for_log 'state: UP' 30
+	expect_eq "$(all_passwords)" 0 "booted: the daemon sends no password"
+}
+
+scenario_down_no_attempt() {
+	restart_router
+	# An address nobody answers: the Mac is off.
+	sed "s/^host=.*/host='172.30.0.250'/" router/test.conf > "$ETC/test.conf"
+	mark_log
+	wait_for_log 'state: DOWN' 30
+	cp router/test.conf "$ETC/test.conf"
+	wait_for_log 'state: UP' 30
+	expect_eq "$(all_passwords)" 0 "down: the daemon attempts nothing"
+}
+
+scenario_closed_is_booting() {
+	set_mode closed
+	restart_router
+	wait_for_log 'state: BOOTING' 30
+	set_mode booted
+	wait_for_log 'state: UP (was BOOTING)' 30
+	expect_eq "$(all_passwords)" 0 "closed: the daemon sends no password"
+}
+
+scenario_unknown_key_no_password() {
+	set_mode unknown-key
+	restart_router
+	wait_for_log 'err unknown_hostkey: seen=SHA256:' 30
+	set_mode booted
+	wait_for_log 'state: UP (was UNKNOWN)' 30
+	expect_eq "$(all_passwords)" 0 "unknown key: the daemon sends no password"
+}
+
+scenario_unmarked_no_password() {
+	set_mode unmarked
+	restart_router
+	wait_for_log 'unexpected_auth_methods: list=publickey,keyboard-interactive' 30
+	expect_eq "$(all_passwords)" 0 "unmarked: the daemon sends no password"
+	set_mode booted
+}
+
+scenario_config_error_recovers() {
+	set_mode booted
+	rm "$ETC/known_hosts"
+	restart_router
+	wait_for_log 'err config: host key file missing' 30
+	cp "$RUNTIME/known_hosts.master" "$ETC/known_hosts"
+	chmod 600 "$ETC/known_hosts"
+	wait_for_log 'state: UP' 30
+}
+
 # --- runner ---------------------------------------------------------------
 if [ "${1:-}" = down ]; then
 	compose down -v
@@ -137,7 +195,9 @@ for name in "$@"; do
 	restore_files
 	reset_stats
 	set_mode booted
-	if ( "scenario_$name" ); then
+	( set -e; "scenario_$name" )
+	rc=$?
+	if [ "$rc" -eq 0 ]; then
 		echo "ok $name"
 	else
 		echo "FAIL $name"
