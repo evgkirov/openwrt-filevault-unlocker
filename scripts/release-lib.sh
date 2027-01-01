@@ -17,6 +17,12 @@ makefile_version() {
 	fi
 	version=$(sed -n 's/^PKG_VERSION:=//p' "$makefile")
 	release=$(sed -n 's/^PKG_RELEASE:=//p' "$makefile")
+	case "$version" in
+	*[!0-9.]*)
+		echo "cannot read the version from $makefile: PKG_VERSION must be X.Y.Z" >&2
+		return 2
+		;;
+	esac
 	set -- $(printf '%s\n' "$version" | tr '.' ' ')
 	if [ $# -ne 3 ]; then
 		echo "cannot read the version from $makefile: PKG_VERSION must be X.Y.Z" >&2

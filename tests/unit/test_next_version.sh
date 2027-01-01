@@ -22,6 +22,10 @@ t_makefile 0.01.0 2
 out=$(makefile_version "$WORK/t/Makefile" 2> "$WORK/t/err"); rc=$?
 assert_eq "rc=2 out='' err='cannot read the version from $WORK/t/Makefile: PKG_VERSION must be X.Y.Z'" \
 	"rc=$rc out='$out' err='$(cat "$WORK/t/err")'" "a leading zero, which arithmetic would read as octal"
+t_makefile "0. 1.0" 2
+out=$(makefile_version "$WORK/t/Makefile" 2> "$WORK/t/err"); rc=$?
+assert_eq "rc=2 out='' err='cannot read the version from $WORK/t/Makefile: PKG_VERSION must be X.Y.Z'" \
+	"rc=$rc out='$out' err='$(cat "$WORK/t/err")'" "a space where a dot should be"
 t_makefile 0.1.0 r2
 out=$(makefile_version "$WORK/t/Makefile" 2> "$WORK/t/err"); rc=$?
 assert_eq "rc=2 out='' err='cannot read the version from $WORK/t/Makefile: PKG_RELEASE must be a number'" \
