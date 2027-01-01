@@ -255,7 +255,9 @@ On `LOCKED`:
    transition; no attempt.
 2. Else if now < `next_try` → wait `poll_interval`.
 3. Else → `UNLOCKING`: run one attempt (5.5). Outcome:
-   - `UNLOCKED` → `last_unlock=now`, log `unlocked`, state
+   - `UNLOCKED` → `last_unlock=now`, attempts, `inconsecutive` and the
+     backoff back to their initial values (the limit is on *consecutive*
+     refusals), log `unlocked`, state
      `POST_UNLOCK_WAIT`, sleep `post_unlock_wait`, then probe every
      `poll_interval` until `UP` (log `state_up`) or `boot_timeout` since
      the unlock (log `boot_timeout` at error level, then follow the probe).
