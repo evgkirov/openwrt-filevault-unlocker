@@ -7,6 +7,8 @@ prints it.
 
 ## Unreleased
 
+## 0.1.1-r2 - 2027-01-01
+
 ### Added
 
 - `AGENTS.md`: guidance for AI agents working in the repository — the
@@ -19,6 +21,9 @@ prints it.
   mirror `mirrors.cicku.me` instead of the official server, which was
   slower than 100 KB/s from CI, and checks the archive's sha256 against
   `sha256sums` from downloads.openwrt.org before building.
+
+The package itself did not change: the apk is the same one 0.1.1-r1
+already has, so there is nothing to do when upgrading.
 
 ## 0.1.1-r1 - 2027-01-01
 
