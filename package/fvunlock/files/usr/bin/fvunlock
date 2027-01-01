@@ -1,0 +1,311 @@
+#!/bin/sh
+# fvunlock - the command line tool of the fvunlock package: the setup, and
+# by hand what the daemon does.
+#
+#   fvunlock status                 the state and the attempt counters
+#   fvunlock setup                  the Mac, its password and host key, in one go
+#   fvunlock scan-hostkey [--force] pin the Mac's host key
+#   fvunlock unlock                 send the password once, now
+#   fvunlock reset                  clear the attempt counters after FAILED
+#
+# stdout carries what a command produces, its info lines included, in the
+# log format of the daemon ("fvunlock: info ..."); prompts, warnings and
+# errors go to stderr, in the same format.
+#
+# Exit: 0 done; 1 failed (the reason is on stderr); 2 a usage error.
+# "unlock" exits 0 only when the Mac was unlocked, and otherwise with the
+# attempt's own status: 1 the password was refused, 2 the attempt stayed
+# inconclusive, or the daemon is in FAILED and "unlock" refuses (it says
+# so), 3 another process has the attempt, 4 the Mac never asked for the
+# password.
+#
+# The modules are loaded from where the package installs them, next to
+# this file (/usr/bin/fvunlock and /usr/libexec/fvunlock/). The path is
+# absolute on purpose: one built from this file's own location with ".."
+# has to cross overlayfs directories (OpenWrt's root filesystem is one,
+# as is a container's), and on such a filesystem that failed to open the
+# modules. Sourcing them defines functions only.
+
+LIBDIR=/usr/libexec/fvunlock
+if [ ! -r "$LIBDIR/common.sh" ]; then
+	echo "fvunlock: err cannot find $LIBDIR/common.sh" >&2
+	exit 1
+fi
+. "$LIBDIR/common.sh"
+. "$LIBDIR/probe.sh"
+. "$LIBDIR/unlock.sh"
+
+usage() {
+	cat >&2 <<'EOF'
+usage: fvunlock COMMAND
+  status                  show the state and the attempt counters
+  setup                   ask for the Mac, its password and the host key
+  scan-hostkey [--force]  pin the Mac's host key (asks first, unless --force)
+  unlock                  send the password once, now
+  reset                   clear the attempt counters after FAILED
+EOF
+}
+
+# write_secret FILE TEXT: replace FILE with TEXT, mode 0600, in a directory
+# of mode 0700. The text is written to a file beside FILE that is renamed
+# over it, so nothing reading FILE (the daemon, sshpass) ever sees it empty
+# or half-written.
+write_secret() {
+	local dir tmp
+	dir=$(dirname "$1")
+	(umask 077; mkdir -p "$dir" && chmod 700 "$dir") || return 1
+	tmp="$1.tmp.$$"
+	(umask 077; printf '%s\n' "$2" > "$tmp") || return 1
+	chmod 600 "$tmp" || return 1
+	mv -f "$tmp" "$1"
+}
+
+# --- status ----------------------------------------------------------------
+
+# cmd_status: the daemon's state and counters as they are right now, one
+# KEY=VALUE per line. Works without the daemon; enabled is what the init
+# script reads to decide whether to start it at all.
+cmd_status() {
+	printf 'state=%s\n' "$(state_get state -)"
+	printf 'enabled=%s\n' "$(get_opt enabled 0)"
+	printf 'since=%s\n' "$(state_get since -)"
+	printf 'attempts=%s/%s\n' "$(counter_get attempts 0)" "$(get_num max_attempts 3)"
+	printf 'inconsecutive=%s/%s\n' "$(counter_get inconsecutive 0)" "$(get_num max_inconclusive 3)"
+	printf 'reason=%s\n' "$(counter_get reason '')"
+	printf 'last_unlock=%s\n' "$(counter_get last_unlock 0)"
+	printf 'next_try=%s\n' "$(counter_get next_try 0)"
+	printf 'last_list=%s\n' "$(state_get last_list -)"
+	printf 'hint=logread -e fvunlock\n'
+}
+
+# --- reset -----------------------------------------------------------------
+
+# cmd_reset: start the attempt limits over. The daemon reads the counters on
+# every iteration, so it leaves FAILED at its next probe.
+cmd_reset() {
+	counter_set attempts 0
+	counter_set inconclusive 0
+	counter_set next_try 0
+	counter_set backoff "$(get_num retry_backoff 30)"
+	counter_set reason ''
+	log_info "reset: counters cleared"
+}
+
+# --- unlock ----------------------------------------------------------------
+
+# cmd_unlock: exactly the attempt the daemon makes, under the same lock and
+# the same counters, so it cannot get around max_attempts.
+cmd_unlock() {
+	local rc
+	if ! config_ok; then
+		log_err "config: $CONFIG_ERR"
+		return 1
+	fi
+	if is_failed; then
+		log_err "unlock: FAILED (reason=$(counter_get reason none)); run: fvunlock reset"
+		return 2
+	fi
+	# The attempt's event lines keep the log format and go to stderr;
+	# stdout carries the result line alone.
+	unlock_once >&2
+	rc=$?
+	# The daemon's hint is for its own case (it probes first); by hand the
+	# usual cause of no answer is a Mac that has nothing to unlock.
+	[ "$ATTEMPT_OUTCOME" = INCONCLUSIVE ] &&
+		printf 'fvunlock: info unlock: the Mac gave no answer; if it is booted, there is nothing to unlock\n' >&2
+	case "$ATTEMPT_OUTCOME" in
+	UNLOCKED | REFUSED | INCONCLUSIVE | NOT_SENT) printf 'unlock: %s\n' "$ATTEMPT_OUTCOME" ;;
+	*) printf 'unlock: BUSY\n'; return 3 ;;
+	esac
+	return "$rc"
+}
+
+# --- scan-hostkey ----------------------------------------------------------
+
+# cmd_scan_hostkey [--force]: pin the Mac's ed25519 host key: the key line
+# ssh-keyscan found, and its fingerprint for the owner to compare with the
+# Mac's own (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub there). The
+# key is written only once the owner agrees, or with --force.
+cmd_scan_hostkey() {
+	local force= line fps answer file
+	force=
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--force) force=1 ;;
+		*) usage; return 2 ;;
+		esac
+		shift
+	done
+	host=$(get_opt host '')
+	[ -n "$host" ] || {
+		log_err "scan-hostkey: no host in the configuration; run: fvunlock setup"
+		return 1
+	}
+	line=$(ssh-keyscan -T 5 -t ed25519 "$host" 2>/dev/null | grep -v '^#')
+	[ -n "$line" ] || {
+		log_err "scan-hostkey: no host key from $host"
+		return 1
+	}
+	fps=$(printf '%s\n' "$line" | ssh-keygen -lf - 2>/dev/null)
+	printf '%s\n' "$line"
+	printf '%s\n' "$fps"
+	printf 'compare it on the Mac with: sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n' >&2
+	if [ -z "$force" ]; then
+		printf 'Write this key? [y/N] ' >&2
+		read -r answer
+		case "$answer" in
+		y | Y) ;;
+		*) log_info "scan-hostkey: nothing written"; return 1 ;;
+		esac
+	fi
+	file=$(get_opt hostkey_file /etc/fvunlock/known_hosts)
+	if [ -s "$file" ]; then
+		log_warn "scan-hostkey: replacing the key pinned in $file"
+	fi
+	write_secret "$file" "$line" || {
+		log_err "scan-hostkey: cannot write $file"
+		return 1
+	}
+	log_info "scan-hostkey: pinned $host ($fps)"
+}
+
+# --- setup -----------------------------------------------------------------
+
+# cmd_setup: ask for everything the daemon needs, check it against the Mac,
+# and enable the service. The answers are read from stdin, one per line, so
+# the whole setup can be scripted as well as typed.
+#
+# The service is enabled only when the check passed: a Mac that advertises
+# a password prompt (at pre-boot, or booted without its drop-in) gets none
+# from here until the owner has looked at it.
+cmd_setup() {
+	local new_host new_user pw1 pw2 answer echo_off
+	echo_off=0
+	echo "fvunlock: info setup: the Mac's address, the unlock account and its password, then its host key" >&2
+	printf 'Mac address (IP or host name): ' >&2
+	read -r new_host
+	case "$new_host" in
+	'') log_err "setup: the Mac's address must be set"; return 1 ;;
+	esac
+	if contains_space "$new_host"; then
+		log_err "setup: the Mac's address must not contain spaces"
+		return 1
+	fi
+	printf 'Unlock account (user name on the Mac): ' >&2
+	read -r new_user
+	case "$new_user" in
+	'') log_err "setup: the unlock account must be set"; return 1 ;;
+	esac
+	if contains_space "$new_user"; then
+		log_err "setup: the unlock account must not contain spaces"
+		return 1
+	fi
+	# The password is typed blind: with a terminal, echo is turned off
+	# for the two reads and always turned back on.
+	if [ -t 0 ] && stty -echo 2>/dev/null; then
+		echo_off=1
+		trap 'stty echo 2>/dev/null' EXIT
+	fi
+	printf 'Password of the unlock account: ' >&2
+	read -r pw1
+	printf '\nOnce more: ' >&2
+	read -r pw2
+	printf '\n' >&2
+	if [ "$echo_off" = 1 ]; then
+		stty echo 2>/dev/null
+		echo_off=0
+	fi
+	case "$pw1" in
+	'') log_err "setup: the password must not be empty"; return 1 ;;
+	esac
+	if [ "$pw1" != "$pw2" ]; then
+		pw1=
+		pw2=
+		log_err "setup: the two passwords differ; run: fvunlock setup"
+		return 1
+	fi
+
+	host=$new_host
+	user=$new_user
+	conf_set host "$host" || { log_err "setup: cannot write the configuration"; return 1; }
+	conf_set user "$user" || { log_err "setup: cannot write the configuration"; return 1; }
+	password_file=$(get_opt password_file /etc/fvunlock/password)
+	if ! write_secret "$password_file" "$pw1"; then
+		pw1=
+		pw2=
+		log_err "setup: cannot write $password_file"
+		return 1
+	fi
+	pw1=
+	pw2=
+	cmd_scan_hostkey || return 1
+
+	printf 'Is the Mac booted right now? [y/N] ' >&2
+	read -r answer
+	case "$answer" in
+	y | Y)
+		if ! config_ok; then
+			log_err "config: $CONFIG_ERR"
+			return 1
+		fi
+		# The probe sends no password; the list the Mac advertises
+		# tells a booted Mac with its drop-in from anything else.
+		probe_host > /dev/null
+		case "$PROBE_RESULT" in
+		UP)
+			log_info "setup: the Mac is booted and marked; no password will be sent to it"
+			;;
+		LOCKED)
+			log_err "setup: the Mac is at pre-boot or the drop-in is missing; see docs/mac-setup.md step 4"
+			return 1
+			;;
+		UNKNOWN_KEY)
+			log_err "setup: the Mac presents another host key than the one just scanned; run: fvunlock setup again"
+			return 1
+			;;
+		UNMARKED)
+			log_err "setup: the Mac advertises unexpected auth methods: $PROBE_LIST; see docs/mac-setup.md step 4"
+			return 1
+			;;
+		*)
+			log_err "setup: cannot reach the Mac (result=$PROBE_RESULT); check its address and that Remote Login is on"
+			return 1
+			;;
+		esac
+		;;
+	*)
+		log_info "setup: the Mac is not booted now, so its marker was not checked; the daemon logs unexpected_auth_methods if it is missing"
+		;;
+	esac
+
+	# The service starts only with enabled=1, and the package ships 0 so
+	# that nothing runs before this setup is done. It is set here, after
+	# every check passed: a setup that stopped along the way leaves the
+	# service off, across a reboot as well.
+	conf_set enabled 1 || { log_err "setup: cannot write the configuration"; return 1; }
+	if [ -x /etc/init.d/fvunlock ]; then
+		if /etc/init.d/fvunlock enable && /etc/init.d/fvunlock start; then
+			:
+		else
+			log_err "setup: could not enable the service; run: /etc/init.d/fvunlock enable && /etc/init.d/fvunlock start"
+			return 1
+		fi
+	else
+		log_warn "setup: /etc/init.d/fvunlock not found, the service is not enabled"
+	fi
+	printf 'setup: done\n'
+}
+
+# --- main ------------------------------------------------------------------
+
+case "${1:-}" in
+status) shift; cmd_status "$@" ;;
+reset) shift; cmd_reset "$@" ;;
+unlock) shift; cmd_unlock "$@" ;;
+scan-hostkey) shift; cmd_scan_hostkey "$@" ;;
+setup) shift; cmd_setup "$@" ;;
+*)
+	usage
+	exit 2
+	;;
+esac

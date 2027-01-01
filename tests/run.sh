@@ -18,7 +18,7 @@ TESTS_DIR=$PWD
 
 RUNTIME=$TESTS_DIR/.runtime
 ETC=$RUNTIME/etc-fvunlock
-SCENARIOS="fake_lists fake_unlock_output booted_no_password down_no_attempt closed_is_booting unknown_key_no_password unmarked_no_password config_error_recovers unlock_clean wrong_password_failed drop_then_retry hang_timeout booted_unmarked_cap no_secret_leak fresh_start_booted"
+SCENARIOS="fake_lists fake_unlock_output booted_no_password down_no_attempt closed_is_booting unknown_key_no_password unmarked_no_password config_error_recovers unlock_clean wrong_password_failed drop_then_retry hang_timeout booted_unmarked_cap no_secret_leak fresh_start_booted cli_status cli_unlock_forced cli_unlock_busy cli_reset_after_failed scan_hostkey_recovers cli_setup_booted cli_setup_unmarked"
 
 # --- checks ---------------------------------------------------------------
 # Each runs inside a scenario's subshell; a failed one ends the scenario.
@@ -43,6 +43,14 @@ expect_eq() {	# ACTUAL EXPECTED NAME
 }
 expect_le() {	# VALUE LIMIT NAME
 	[ "$1" -le "$2" ] && echo "  ok $3" || fail "$3: expected at most $2, got $1"
+}
+expect_line() {	# HAYSTACK LINE NAME
+	if printf '%s\n' "$1" | grep -qxF -- "$2"; then
+		echo "  ok $3"
+	else
+		fail "$3: expected a line '$2' in:
+$1"
+	fi
 }
 
 # --- setup ----------------------------------------------------------------
@@ -274,6 +282,137 @@ scenario_fresh_start_booted() {
 	restart_router
 	wait_for_log 'state: UP' 30
 	expect_lacks "$(log_after_mark)" "unlocked" "fresh start: a booted Mac is left alone"
+}
+
+# --- the CLI ----------------------------------------------------------------
+# fvunlock runs on the router as the package installs it: through the
+# /usr/bin symlink, with the modules found from its own path. run_cli keeps
+# stdout, stderr and the exit status for the checks; its stdin is the
+# scenario's, so setup can be fed with a pipe.
+
+run_cli() {	# ARGS...
+	CLI_RC=0
+	CLI_OUT=$(cli "$@" 2> "$RUNTIME/cli.err") || CLI_RC=$?
+	CLI_ERR=$(cat "$RUNTIME/cli.err")
+	return 0
+}
+
+# run_setup: feed setup its answers, in order: the Mac, the unlock account,
+# the password twice, agreement to the host key, and whether the Mac is
+# booted right now. A here-document, not a pipe: in a pipe run_cli would
+# run in a subshell and its results would not reach the scenario.
+SETUP_INPUT='fake
+unlockuser
+P@ss w0rd[1].*
+P@ss w0rd[1].*
+y
+y'
+
+run_setup() {
+	run_cli setup <<EOF
+$SETUP_INPUT
+EOF
+}
+
+scenario_cli_status() {
+	set_mode booted
+	restart_router
+	wait_for_log 'state: UP' 30
+	run_cli status
+	expect_eq "$CLI_RC" 0 "status: exit 0"
+	expect_line "$CLI_OUT" state=UP "status: the state"
+	expect_line "$CLI_OUT" attempts=0/3 "status: attempts"
+	expect_line "$CLI_OUT" inconsecutive=0/3 "status: inconsecutive"
+	expect_line "$CLI_OUT" enabled=0 "status: the service is off until setup"
+}
+
+scenario_cli_unlock_forced() {
+	set_mode closed
+	restart_router
+	stop_daemon
+	set_mode preboot
+	reset_stats
+	run_cli unlock
+	expect_eq "$CLI_RC" 0 "unlock: exit 0"
+	expect_line "$CLI_OUT" "unlock: UNLOCKED" "unlock: prints the outcome"
+	expect_eq 1 "$(stat_passwords preboot)" "unlock: one password unlocked the Mac"
+}
+
+scenario_cli_unlock_busy() {
+	set_mode preboot
+	stop_daemon
+	reset_stats
+	# PID 1 is alive in the container: the lock is taken.
+	router_sh 'mkdir -p /var/run/fvunlock/lock && echo 1 > /var/run/fvunlock/lock/pid'
+	run_cli unlock
+	expect_eq "$CLI_RC" 3 "unlock: exit 3 while another process has the attempt"
+	expect_line "$CLI_OUT" "unlock: BUSY" "unlock: says so"
+	expect_eq 0 "$(stat_passwords preboot)" "unlock: nothing is sent while busy"
+	router_sh 'rm -rf /var/run/fvunlock/lock'
+}
+
+scenario_cli_reset_after_failed() {
+	set_mode booted
+	restart_router
+	printf 'wrong\n' > "$ETC/wrong-password"
+	install_file "$ETC/wrong-password" "$ETC/password"
+	set_mode preboot
+	wait_for_log 'err state_failed: reason=refused' 40
+	run_cli unlock
+	expect_eq "$CLI_RC" 2 "unlock: exit 2 in FAILED"
+	expect_contains "$CLI_ERR" "FAILED (reason=refused)" "unlock: says why"
+	expect_contains "$CLI_ERR" "fvunlock reset" "unlock: points to reset"
+	expect_eq 3 "$(stat_passwords preboot)" "unlock: FAILED sends nothing"
+	install_file router/password "$ETC/password"
+	run_cli reset
+	expect_eq "$CLI_RC" 0 "reset: exit 0"
+	expect_contains "$CLI_OUT" "reset: counters cleared" "reset: says so"
+	run_cli status
+	expect_line "$CLI_OUT" attempts=0/3 "reset: the attempts start over"
+	mark_log
+	wait_for_log 'info unlocked:' 30
+}
+
+scenario_scan_hostkey_recovers() {
+	set_mode booted
+	rm "$ETC/known_hosts"
+	restart_router
+	wait_for_log 'err config: host key file missing' 30
+	run_cli scan-hostkey --force
+	expect_eq "$CLI_RC" 0 "scan-hostkey: exit 0"
+	expect_contains "$CLI_OUT" "SHA256:" "scan-hostkey: prints the fingerprint"
+	wait_for_log 'state: UP' 30
+	expect_contains "$(router_sh 'ls -l /etc/fvunlock/known_hosts')" "-rw-------" \
+		"scan-hostkey: known_hosts is 0600"
+	expect_eq "fake ssh-ed25519" \
+		"$(router_sh 'head -n 1 /etc/fvunlock/known_hosts' | cut -d' ' -f1-2)" \
+		"scan-hostkey: the file pins the key scanned from the host"
+}
+
+scenario_cli_setup_booted() {
+	set_mode booted
+	stop_daemon
+	run_setup
+	expect_eq "$CLI_RC" 0 "setup: exit 0"
+	expect_eq "setup: done" "$(printf '%s\n' "$CLI_OUT" | tail -n 1)" "setup: ends with setup: done"
+	expect_line "$(cat "$ETC/test.conf")" "host='fake'" "setup: stores the host"
+	expect_contains "$(router_sh 'ls -l /etc/fvunlock/password')" "-rw-------" \
+		"setup: the password file is 0600"
+	run_cli status
+	expect_line "$CLI_OUT" enabled=1 "setup: enables the service"
+	# The stored password is the one that unlocks.
+	set_mode preboot
+	reset_stats
+	run_cli unlock
+	expect_eq "$CLI_RC" 0 "setup: the stored password unlocks the Mac"
+}
+
+scenario_cli_setup_unmarked() {
+	set_mode booted-unmarked
+	stop_daemon
+	run_setup
+	expect_eq "$CLI_RC" 1 "setup: exit 1 when the Mac is not marked"
+	expect_contains "$CLI_ERR" "drop-in" "setup: names the missing drop-in"
 }
 
 # --- runner ---------------------------------------------------------------
