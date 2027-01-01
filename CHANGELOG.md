@@ -17,7 +17,8 @@ prints it.
 
 - `scripts/build-package.sh` downloads the SDK from the Cloudflare OpenWrt
   mirror `mirrors.cicku.me` instead of the official server, which was
-  slower than 100 KB/s from CI.
+  slower than 100 KB/s from CI, and checks the archive's sha256 against
+  `sha256sums` from downloads.openwrt.org before building.
 
 ## 0.1.1-r1 - 2027-01-01
 

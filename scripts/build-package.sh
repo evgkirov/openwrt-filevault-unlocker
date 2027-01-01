@@ -7,9 +7,10 @@
 #   ./scripts/build-package.sh              SDK_VERSION defaults to 25.12.7
 #   SDK_VERSION=25.12.6 ./scripts/build-package.sh
 #
-# The SDK archive is discovered from the release directory and cached in
-# .build-cache/; only the apk comes out, into bin/. Docker itself is not
-# started, stopped or probed here: if it is down, start it first.
+# The SDK archive is discovered from the release directory, cached in
+# .build-cache/ and checked against the official sha256sums; only the apk
+# comes out, into bin/. Docker itself is not started, stopped or probed
+# here: if it is down, start it first.
 
 set -eu
 
@@ -17,12 +18,23 @@ cd "$(dirname "$0")/.."
 
 SDK_VERSION=${SDK_VERSION:-25.12.7}
 # The official downloads.openwrt.org crawled below 100 KB/s from CI; this
-# Cloudflare-backed OpenWrt mirror serves the same tree.
+# Cloudflare-backed OpenWrt mirror serves the same tree. The checksum still
+# comes from the official server.
 TARGET_DIR="https://mirrors.cicku.me/openwrt/releases/$SDK_VERSION/targets/ramips/mt7621"
+OFFICIAL_DIR="https://downloads.openwrt.org/releases/$SDK_VERSION/targets/ramips/mt7621"
 CACHE=.build-cache
 IMAGE=fvunlock-sdk-builder
 
 mkdir -p "$CACHE" bin
+
+# sha256_of FILE: the lowercase sha256 of FILE, with sha256sum or shasum.
+sha256_of() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d ' ' -f 1
+	else
+		shasum -a 256 "$1" | cut -d ' ' -f 1
+	fi
+}
 
 # The SDK archive name: discovered, not guessed (the gcc version in it
 # changes between releases).
@@ -42,6 +54,21 @@ if [ ! -f "$CACHE/$sdk_name" ]; then
 else
 	echo "cached: $sdk_name"
 fi
+
+# The mirror only serves the bits; the checksum is the official one.
+expected=$(curl -fsSL --retry 3 "$OFFICIAL_DIR/sha256sums" |
+	awk -v f="$sdk_name" '$2 == "*" f || $2 == f { print $1; exit }')
+[ -n "$expected" ] || {
+	echo "no checksum for $sdk_name in $OFFICIAL_DIR/sha256sums" >&2
+	exit 1
+}
+actual=$(sha256_of "$CACHE/$sdk_name")
+[ "$actual" = "$expected" ] || {
+	echo "$sdk_name: sha256 mismatch (got $actual, expected $expected)" >&2
+	rm -f "$CACHE/$sdk_name"
+	exit 1
+}
+echo "sha256 ok: $sdk_name"
 
 docker build -t "$IMAGE" scripts/sdk
 
