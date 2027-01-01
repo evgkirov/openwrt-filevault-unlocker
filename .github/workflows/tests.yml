@@ -1,0 +1,25 @@
+# tests.yml - the two test suites, as a reusable workflow: ci.yml calls it
+# for a push to a branch, release.yml for a tag. Nothing is installed on the
+# runner: each suite already runs entirely in Docker.
+name: tests
+
+on:
+  workflow_call:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests under BusyBox ash
+        run: docker run --rm -v "$PWD:/src" -w /src alpine:3.21 sh tests/unit/run.sh
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: "Integration scenarios: the fake Mac and the router in Compose"
+        run: sh tests/run.sh
+      - name: Stop the lab
+        if: always()
+        run: sh tests/run.sh down

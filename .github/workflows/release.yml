@@ -1,0 +1,59 @@
+# release.yml - a v* tag becomes a GitHub Release with the apk and its
+# checksum. In order: the tests; the tag must name the Makefile's version;
+# the build; the notes, from the tag's section of CHANGELOG.md; the
+# release. A failure before the last step publishes nothing.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  release:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag names the Makefile's version
+        run: scripts/check-release-tag.sh package/fvunlock/Makefile "$GITHUB_REF_NAME"
+      - uses: actions/cache@v4
+        with:
+          path: .build-cache
+          key: openwrt-sdk-${{ runner.os }}-${{ hashFiles('scripts/build-package.sh') }}
+          restore-keys: openwrt-sdk-
+      - name: Build the apk
+        run: scripts/build-package.sh
+      - name: The checksum
+        run: |
+          cd bin
+          for apk in fvunlock-*.apk; do sha256sum "$apk" > "$apk.sha256"; done
+      - name: The notes, from CHANGELOG.md
+        id: notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if scripts/release-notes.sh CHANGELOG.md "$TAG" > notes.md; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::CHANGELOG.md has no section for $TAG; GitHub generates the notes"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: The release
+        if: steps.notes.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --title "$TAG" --notes-file notes.md bin/*.apk bin/*.sha256
+      - name: The release, with generated notes
+        if: steps.notes.outputs.found != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --title "$TAG" --generate-notes bin/*.apk bin/*.sha256

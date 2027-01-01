@@ -1,0 +1,16 @@
+# ci.yml - the tests on every push to any branch. A tag is not a branch
+# push here (branches: ['**']): a tag runs the tests once, in release.yml.
+# A new push to the same branch replaces the run in progress.
+name: ci
+
+on:
+  push:
+    branches: ['**']
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
