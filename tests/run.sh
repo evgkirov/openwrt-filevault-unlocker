@@ -323,7 +323,7 @@ scenario_cli_status() {
 	expect_line "$CLI_OUT" state=UP "status: the state"
 	expect_line "$CLI_OUT" attempts=0/3 "status: attempts"
 	expect_line "$CLI_OUT" inconsecutive=0/3 "status: inconsecutive"
-	expect_line "$CLI_OUT" enabled=0 "status: the service is off until setup"
+	expect_line "$CLI_OUT" enabled=0 "status: enabled falls back to 0 when the option is missing"
 }
 
 scenario_cli_unlock_forced() {
