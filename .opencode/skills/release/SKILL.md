@@ -91,10 +91,11 @@ changed, and what someone upgrading should do. Cover the commits since the
 base and the Unreleased entries.
 
 An interrupted release: when `git tag --list "v<current>"` is empty but
-`CHANGELOG.md` already has a section for the Makefile's version, an earlier
-run stopped after the bump. Offer to continue from section 6 with that
-commit instead of the card — unless the commits since it changed the
-package, in which case show the card as usual.
+`scripts/release-notes.sh CHANGELOG.md "v<current>"` finds a section for
+the Makefile's version (it exits 0), an earlier run stopped after the
+bump. Offer to continue from section 6 with that commit instead of the
+card — unless the commits since it changed the package, in which case
+show the card as usual.
 
 ## 5. The release commit
 
@@ -124,7 +125,9 @@ gh run watch <id> --exit-status
 
 On red: stop, say that nothing was tagged, show the last of the failing
 log, `gh run view <id> --log-failed | tail -n 40`, and say that after the
-fix is on `main` the skill continues from the bump (section 4).
+fix is on `main` the skill continues from the bump (section 4). If no run
+appears within the minute, stop and say so: nothing is tagged until the
+run is found and green.
 
 ## 7. The tag
 
